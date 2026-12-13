@@ -1,0 +1,38 @@
+groups:
+  - name: monitoring-lab
+    rules:
+      - alert: InstanceDown
+        expr: up == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Ziel {{ $labels.instance }} ist nicht erreichbar"
+          description: "Der Scrape-Job {{ $labels.job }} liefert seit mehr als einer Minute keine Metriken."
+
+      - alert: DatenbankNichtErreichbar
+        expr: app_db_up == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Die Anwendung erreicht MySQL nicht"
+          description: "app_db_up ist 0. Die Webseite läuft, aber die Datenbank ist nicht erreichbar."
+
+      - alert: PingZielAusgefallen
+        expr: ping_up == 0
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Ping-Ziel {{ $labels.target }} antwortet nicht"
+          description: "Der ping_exporter erhält seit mehr als einer Minute keine ICMP-Antwort."
+
+      - alert: HoheCPUAuslastung
+        expr: 100 - (avg(rate(node_cpu_seconds_total{mode="idle"}[5m])) * 100) > 85
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "CPU-Auslastung über 85 Prozent"
+          description: "Die durchschnittliche CPU-Auslastung liegt seit fünf Minuten über dem Schwellwert."

@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dockerisiertes Monitoring-Labor</title>
+    <style>
+        :root {
+            color-scheme: light;
+            --bg: #f4f6fb;
+            --card: #ffffff;
+            --text: #1d2433;
+            --muted: #5b6475;
+            --accent: #1f6feb;
+            --ok: #1a7f37;
+            --error: #b42318;
+            --border: #d8dee9;
+        }
+        * { box-sizing: border-box; }
+        body {
+            margin: 0;
+            font-family: "Segoe UI", Arial, sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.55;
+        }
+        main {
+            max-width: 860px;
+            margin: 0 auto;
+            padding: 48px 24px 64px;
+        }
+        header { margin-bottom: 32px; }
+        h1 { font-size: 2rem; margin: 0 0 8px; }
+        .subtitle { color: var(--muted); margin: 0; }
+        .card {
+            background: var(--card);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            padding: 24px;
+            margin-bottom: 24px;
+            box-shadow: 0 6px 18px rgba(29, 36, 51, 0.06);
+        }
+        .metrics { display: flex; gap: 32px; flex-wrap: wrap; }
+        .metric-value { font-size: 2.4rem; font-weight: 700; line-height: 1.1; }
+        .metric-label { color: var(--muted); font-size: 0.9rem; }
+        .badge {
+            display: inline-block;
+            padding: 2px 10px;
+            border-radius: 999px;
+            font-size: 0.85rem;
+            font-weight: 600;
+        }
+        .badge.ok { background: #dafbe1; color: var(--ok); }
+        .badge.error { background: #ffe4e2; color: var(--error); }
+        table { width: 100%; border-collapse: collapse; }
+        th, td { text-align: left; padding: 8px 4px; border-bottom: 1px solid var(--border); }
+        th { color: var(--muted); font-size: 0.85rem; font-weight: 600; }
+        a { color: var(--accent); text-decoration: none; }
+        a:hover { text-decoration: underline; }
+        ul.links { list-style: none; padding: 0; margin: 0; display: flex; gap: 20px; flex-wrap: wrap; }
+        code { background: #eef1f7; padding: 1px 5px; border-radius: 4px; font-size: 0.9em; }
+        .error-box {
+            border-left: 4px solid var(--error);
+            background: #fff5f4;
+            padding: 12px 16px;
+            border-radius: 6px;
+            margin-top: 16px;
+            color: var(--error);
+            word-break: break-word;
+        }
+        footer { color: var(--muted); font-size: 0.85rem; }
+    </style>
+</head>
+<body>
+<main>
+    <header>
+        <h1>Dockerisiertes Monitoring-Labor</h1>
+        <p class="subtitle">
+            Flask &amp; MySQL hinter nginx &mdash; überwacht von Prometheus,
+            node_exporter, ping_exporter und Grafana.
+        </p>
+    </header>
+
+    <section class="card">
+        <div class="metrics">
+            <div>
+                <div class="metric-value">{{ total if total is not none else "&mdash;" }}</div>
+                <div class="metric-label">Gespeicherte Besuche</div>
+            </div>
+            <div>
+                <div class="metric-value">
+                    {% if db_ok %}
+                    <span class="badge ok">online</span>
+                    {% else %}
+                    <span class="badge error">offline</span>
+                    {% endif %}
+                </div>
+                <div class="metric-label">MySQL-Datenbank</div>
+            </div>
+        </div>
+
+        {% if error %}
+        <div class="error-box">
+            Datenbank nicht erreichbar: {{ error }}
+        </div>
+        {% endif %}
+    </section>
+
+    <section class="card">
+        <h2>Letzte Besuche</h2>
+        {% if recent %}
+        <table>
+            <thead>
+            <tr><th>#</th><th>Zeitpunkt (Serverzeit)</th></tr>
+            </thead>
+            <tbody>
+            {% for timestamp in recent %}
+            <tr><td>{{ loop.index }}</td><td>{{ timestamp }}</td></tr>
+            {% endfor %}
+            </tbody>
+        </table>
+        {% else %}
+        <p>Noch keine Besuche gespeichert.</p>
+        {% endif %}
+    </section>
+
+    <section class="card">
+        <h2>Weitere Dienste</h2>
+        <ul class="links">
+            <li><a href="http://localhost:9090" target="_blank" rel="noopener">Prometheus</a></li>
+            <li><a href="http://localhost:3000" target="_blank" rel="noopener">Grafana</a></li>
+            <li><a href="http://localhost:8080/healthz" target="_blank" rel="noopener">Healthcheck</a></li>
+        </ul>
+        <p>Prometheus-Metriken dieser Anwendung: <a href="http://localhost:8080/metrics">/metrics</a></p>
+    </section>
+
+    <footer>
+        Portfolio-Projekt &middot; Abdelkarim Bourchkak &middot; Fachinformatiker
+        für Systemintegration
+    </footer>
+</main>
+</body>
+</html>
