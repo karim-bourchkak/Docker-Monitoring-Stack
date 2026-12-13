@@ -23,21 +23,22 @@ ml-ping-exporter   monitoring-lab-ping-exporter   Up 23 hours              9101/
 ml-prometheus      prom/prometheus:v2.54.1        Up 23 hours              0.0.0.0:9090->9090/tcp, [::]:9090->9090/tcp
 ```
 
-## Testlauf Webanwendung (pytest, 4 Tests)
+## Testlauf Webanwendung (pytest, 5 Tests)
 
 ```text
 ============================= test session starts ==============================
 platform linux -- Python 3.11.9, pytest-8.3.3, pluggy-1.7.0 -- /usr/local/bin/python
 cachedir: .pytest_cache
 rootdir: /app
-collecting ... collected 4 items
+collecting ... collected 5 items
 
-tests/test_app.py::test_index_zeigt_besuchszaehler PASSED                [ 25%]
-tests/test_app.py::test_healthz_meldet_ok PASSED                         [ 50%]
-tests/test_app.py::test_healthz_meldet_datenbankfehler PASSED            [ 75%]
-tests/test_app.py::test_metrics_enthaelt_anwendungsmetriken PASSED       [100%]
+tests/test_app.py::test_index_zeigt_besuchszaehler PASSED                [ 20%]
+tests/test_app.py::test_healthz_meldet_ok PASSED                         [ 40%]
+tests/test_app.py::test_healthz_meldet_datenbankfehler PASSED            [ 60%]
+tests/test_app.py::test_metrics_enthaelt_anwendungsmetriken PASSED       [ 80%]
+tests/test_app.py::test_besuchsmetrik_wird_aus_datenbank_initialisiert PASSED [100%]
 
-============================== 4 passed in 0.50s ===============================
+============================== 5 passed in 0.57s ===============================
 Exit-Code: 0
 ```
 
@@ -73,6 +74,19 @@ http://localhost:3000/api/health -> HTTP 200
 ```
 
 Hinweis: Der Aufruf von `/` über nginx erhöht den Besuchszähler in MySQL und damit `app_visits_total`.
+
+## Besuchsmetrik nach Neustart der Anwendung
+
+Nach `docker compose up -d --build app` wurde die Startseite nicht aufgerufen.
+Der Datenbankzähler und die Prometheus-Metrik stimmten dennoch überein:
+
+```text
+DB-Besuche: 15
+app_visits_total 15.0
+```
+
+Damit ist belegt, dass die Metrik beim ersten Request aus MySQL geladen wird
+und nicht mehr bis zum ersten Seitenaufruf bei `0` steht.
 
 ## Prometheus-Scrape-Ziele
 

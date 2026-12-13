@@ -95,3 +95,14 @@ def test_metrics_enthaelt_anwendungsmetriken(client, monkeypatch):
     assert response.status_code == 200
     assert "app_http_requests_total" in body
     assert "app_db_up" in body
+
+
+def test_besuchsmetrik_wird_aus_datenbank_initialisiert(client, monkeypatch):
+    app_module.VISITS_TOTAL.set(0)
+    monkeypatch.setattr(app_module, "connect", lambda: FakeConnection(total=42))
+
+    response = client.get("/metrics")
+    body = response.get_data(as_text=True)
+
+    assert response.status_code == 200
+    assert "app_visits_total 42.0" in body

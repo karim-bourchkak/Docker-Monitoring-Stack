@@ -61,6 +61,8 @@ def ensure_schema():
                 )
                 """
             )
+            cur.execute("SELECT COUNT(*) AS total FROM visits")
+            VISITS_TOTAL.set(cur.fetchone()["total"])
         _schema_ready = True
     except pymysql.MySQLError:
         _schema_ready = False

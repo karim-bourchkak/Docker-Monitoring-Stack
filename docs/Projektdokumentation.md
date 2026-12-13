@@ -93,7 +93,7 @@ nachträglich erfundene Stundenzahlen.
 | Konzeption | Dienste, Netze, Ports, Metriken und Alarmideen festlegen | Architektur und Dateistruktur |
 | Aufbau | Anwendung, Proxy, Exporter, Prometheus, Grafana, Compose | lauffähiger Stack |
 | Inbetriebnahme | Build, Start, Fehleranalyse | sieben Container, alle Ziele erreichbar |
-| Test | pytest, Endpunkte, Scrape-Ziele, Alarmfall | 11 Tests und 12 Abnahmeprüfungen bestanden |
+| Test | pytest, Endpunkte, Scrape-Ziele, Alarmfall | 12 Tests und 12 Abnahmeprüfungen bestanden |
 | Dokumentation | README, Projektdokumentation, Verifikationsausgabe | veröffentlichungsfähiges Repository |
 
 Arbeitsweise: kleine, überprüfbare Schritte. Nach jeder Änderung wurde der
@@ -176,6 +176,7 @@ erreichen, aber nicht selbst als offenes Sprungbrett in alle Netze dienen.
 | Getrennte Netze | Minimale Rechte, klare Datenflüsse | ein gemeinsames Bridge-Netz |
 | Non-root-Benutzer | reduziert Rechte im Container | root in allen Containern |
 | Teststufe im Dockerfile | Tests laufen in derselben Umgebung wie die Anwendung | Tests nur auf dem Host |
+| CI in GitHub Actions | Tests und Compose-Prüfung laufen bei jedem Push | nur lokale Teststufe |
 
 ## 8. Komponenten und Konfiguration
 
@@ -226,7 +227,7 @@ Build oder ein Containerstart löst sie deshalb nicht sofort aus.
    status; `/healthz` liefert JSON, `/metrics` die Prometheus-Werte.
 3. **Teststufe.** Mehrstufiges Dockerfile mit `test` und `runtime`. Beim ersten
    Lauf konnte pytest die Anwendung nicht importieren; die Lösung war
-   `PYTHONPATH=/app` in der Teststufe. Danach: vier Tests bestanden.
+   `PYTHONPATH=/app` in der Teststufe. Danach: fünf Tests bestanden.
 4. **Ping-Exporter.** Umstellung von `os.system` auf `subprocess.run` mit
    Timeout, Parsing der RTT und drei Metriken. Im Image wird `ping` per
    `setcap` vorbereitet; der Container läuft als `exporter` mit `NET_RAW`.
@@ -241,6 +242,8 @@ Build oder ein Containerstart löst sie deshalb nicht sofort aus.
 7. **Abnahme.** `scripts/verify.ps1` prüft Endpunkte, Scrape-Ziele und
    Containerstatus. Zusätzlich wurden die Tests erneut in den Testimages
    ausgeführt und die Ausgaben in `docs/Verifikation.md` gespeichert.
+   Anschließend wurde eine CI-Pipeline ergänzt, die beide Teststufen, die
+   Compose-Validierung und den Image-Build bei jedem Push ausführt.
 8. **Alarmtest.** `ml-app` wurde gestoppt. Nach rund 80 Sekunden wechselte
    `InstanceDown` auf `firing`; der Zustand wurde über die Prometheus-API
    abgefragt und als Screenshot festgehalten. Anschließend wurde die App wieder
@@ -273,7 +276,7 @@ Das Projekt gilt als abgenommen, wenn:
 | T6 | `/metrics`, Anwendungsmetriken vorhanden | bestanden |
 | T7 | 4/4 Scrape-Ziele `up` | bestanden |
 | T8 | Grafana gesund, Dashboard provisioniert | bestanden |
-| T9 | 4 App-Tests | bestanden |
+| T9 | 5 App-Tests | bestanden |
 | T10 | 7 Exporter-Tests | bestanden |
 | T11 | Alarm `InstanceDown` im Status `firing` | bestanden |
 | T12 | Wiederherstellung nach Neustart | bestanden |
@@ -290,10 +293,9 @@ Dashboard und den Alarmfall.
   konfiguriert und laut Regel-API `health=ok`, wurden aber im Abnahmelauf nicht
   in den Status `firing` gebracht. `PingZielAusgefallen` war während des
   App-Ausfalls `pending`.
-- `app_visits_total` beginnt nach einem App-Neustart wieder bei `0`, weil die
-  Metrik nur beim Seitenaufruf gesetzt wird. Die Datenbank behält die echte
-  Anzahl. Für eine dauerhafte Anzeige wäre ein eigener DB-Exporter oder eine
-  Abfrage beim Start sinnvoll.
+- `app_visits_total` wurde beim ersten Request aus MySQL initialisiert. Ein
+  Neustart der App führt damit nicht mehr zu einem kurzzeitigen Wert von `0`;
+  die Metrik bleibt an den Datenbankstand gekoppelt.
 - Auf Docker Desktop bezieht sich `node_exporter` auf den Linux-Kontext der
   virtuellen Maschine, nicht auf Windows selbst. Die Werte sind real, aber
   nicht mit einem natives Windows-Monitoring gleichzusetzen.
@@ -374,12 +376,13 @@ Zustand überprüfbar.
 
 Die ehrliche Bewertung: Der Stack ist für Lernen und Präsentation geeignet, aber
 nicht für den Produktivbetrieb. Es fehlen TLS, Authentifizierung, Alertmanager,
-Backups, Ressourcenlimits und eine CI-Pipeline. Diese Lücken sind dokumentiert
-und nicht versteckt.
+Backups und Ressourcenlimits. Die CI deckt bisher Teststufen,
+Compose-Validierung und Image-Build ab, nicht den kompletten Stack. Diese
+Lücken sind dokumentiert und nicht versteckt.
 
 Sinnvolle nächste Schritte wären:
 
-1. GitHub Actions für Tests, Compose-Validierung und Image-Build.
+1. Integrationstests in der CI, die den Stack starten und den Alarmfall prüfen.
 2. Alertmanager mit einer Testbenachrichtigung.
 3. TLS und Authentifizierung über einen vorgeschalteten Proxy.
 4. nginx- und MySQL-Exporter für vollständigere Metriken.

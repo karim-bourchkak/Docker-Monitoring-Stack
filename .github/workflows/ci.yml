@@ -1,0 +1,34 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test-build:
+    name: Tests, Compose-Validierung und Image-Build
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Repository auschecken
+        uses: actions/checkout@v4
+
+      - name: Teststufe der Anwendung bauen und ausführen
+        run: docker build --target test -t monitoring-app-test:ci ./app
+
+      - name: Teststufe des Ping-Exporters bauen und ausführen
+        run: docker build --target test -t monitoring-ping-exporter-test:ci ./ping-exporter
+
+      - name: Beispielkonfiguration als .env bereitstellen
+        run: cp .env.example .env
+
+      - name: Compose-Konfiguration validieren
+        run: docker compose config --quiet
+
+      - name: Laufzeitimages bauen
+        run: docker compose build

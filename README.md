@@ -1,5 +1,7 @@
 # Dockerisiertes Monitoring-Labor
 
+[![CI](https://github.com/karim-bourchkak/Docker-Monitoring-Stack/actions/workflows/ci.yml/badge.svg)](https://github.com/karim-bourchkak/Docker-Monitoring-Stack/actions/workflows/ci.yml)
+
 Eine kleine, aber vollständige Webanwendung mit Datenbank, Reverse Proxy und
 einem kompletten Monitoring-Stack – alles mit Docker Compose betrieben und
 nachvollziehbar dokumentiert.
@@ -15,7 +17,8 @@ Vier Alert-Regeln überwachen Ausfälle und Last.
 | **Bezug** | Fachinformatiker für Systemintegration |
 | **Umgebung** | Windows 11, Docker Desktop (WSL2), Docker 29.9.1, Compose v5.6.0 |
 | **Bearbeitungsstand** | Dezember 2026 |
-| **Status** | lauffähig, 11 automatisierte Tests bestanden, 4/4 Scrape-Ziele erreichbar |
+| **Status** | lauffähig, 12 automatisierte Tests bestanden, 4/4 Scrape-Ziele erreichbar |
+| **CI** | GitHub Actions: Teststufen beider Images, Compose-Validierung und Image-Build |
 | **Öffentliche Ports** | `8080` (Webseite), `9090` (Prometheus), `3000` (Grafana) |
 | **Dokumentation** | [Projektdokumentation](docs/Projektdokumentation.md), [Verifikationsausgabe](docs/Verifikation.md) |
 
@@ -124,8 +127,9 @@ maschinenlesbaren Metrik.
 **Anwendungsmetriken.** Die Flask-App nutzt `prometheus-client` und liefert:
 `app_http_requests_total` (Counter mit Methode, Pfad, Status),
 `app_db_up` (Gauge, Datenbank erreichbar) und `app_visits_total` (Gauge,
-gespeicherte Besuche). Die Besuchsmetrik wird bei jedem Aufruf der Startseite
-aktualisiert, der Anfrage-Counter bei jeder Anfrage.
+gespeicherte Besuche). Die Besuchsmetrik wird beim ersten Request aus MySQL
+geladen und bei jedem Aufruf der Startseite aktualisiert, der Anfrage-Counter
+bei jeder Anfrage.
 
 **Provisioning statt Klicken.** Datenquelle und Dashboard liegen als YAML bzw.
 JSON im Repository. Grafana lädt sie beim Start; Änderungen an den Dateien
@@ -168,6 +172,8 @@ keine Testabhängigkeiten und startet als nicht privilegierter Benutzer.
    werden aus Dateien geladen. Anonymer Lesezugriff ist für die Demo aktiviert.
 7. **Tests und Prüfskript** – pytest in beiden Images, dazu
    `scripts/verify.ps1` für Endpunkte, Scrape-Ziele und Containerstatus.
+   Dieselben Teststufen, die Compose-Validierung und der Image-Build laufen in
+   GitHub Actions (`.github/workflows/ci.yml`).
 
 ### Wichtige Dateien
 
@@ -245,7 +251,7 @@ stammen aus demselben Lauf.
 | T6 | `GET /metrics` | `app_http_requests_total`, `app_db_up`, `app_visits_total` vorhanden | bestanden |
 | T7 | Prometheus `/api/v1/targets` | 4 von 4 Zielen `up` | bestanden |
 | T8 | Grafana `/api/health` und Dashboard-Suche | HTTP 200, Dashboard provisioniert | bestanden |
-| T9 | pytest Anwendung | 4 Tests bestanden | bestanden |
+| T9 | pytest Anwendung | 5 Tests bestanden | bestanden |
 | T10 | pytest Ping-Exporter | 7 Tests bestanden | bestanden |
 | T11 | `docker stop ml-app`, ca. 85 s warten | `InstanceDown` wechselt auf `firing` | bestanden (Screenshot) |
 | T12 | `docker start ml-app` | Container wieder `healthy`, Regel wieder `inactive` | bestanden |
@@ -336,10 +342,12 @@ Dies ist ein **Labor- und Portfolioprojekt**, kein Produktivbetrieb:
   Hochverfügbarkeit. Die Retention beträgt 15 Tage.
 - nginx selbst liefert keine Metriken; dafür wäre ein zusätzlicher Exporter
   nötig.
-- `app_visits_total` ist ein Gauge und beginnt nach einem Neustart der App bei
-  `0`, bis die nächste Seite aufgerufen wird. Die tatsächliche Anzahl in MySQL
-  bleibt erhalten.
-- Die Tests laufen lokal über die Docker-Teststufe, nicht in einer CI-Pipeline.
+- `app_visits_total` wird beim ersten Request aus MySQL geladen; bei einem
+  Datenbankausfall bleibt der zuletzt bekannte Wert stehen.
+- Die CI prüft Teststufen, Compose-Konfiguration und Image-Build. Der
+  vollständige Integrationslauf mit Healthchecks und Alarmauslösung bleibt ein
+  manueller Abnahmetest, weil GitHub Actions keine dauerhafte Laborumgebung
+  ersetzt.
 
 ## 9. Typische Fehler und Hinweise
 
@@ -382,8 +390,9 @@ fehl; deshalb kann zusätzlich `PingZielAusgefallen` anlaufen.
   Proxy selbst überwacht.
 - **MySQL-Exporter** für Verbindungen, Abfragen und Latenzen der Datenbank.
 - **Loki und Promtail** für zentrale Logs statt `docker logs`.
-- **CI-Pipeline** (GitHub Actions), die Tests, Compose-Validierung und einen
-  Image-Build bei jedem Push ausführt.
+- **Integrationstests in der CI**, die den kompletten Stack starten und den
+  Alarmfall automatisiert prüfen; bisher laufen dort nur Teststufen,
+  Compose-Validierung und Image-Build.
 - **Digest-Pinning und Scanning** (z. B. Trivy) für reproduzierbare, geprüfte
   Images.
 - **Ressourcenlimits** und Backup-Konzept für einen länger laufenden Betrieb.
@@ -401,8 +410,9 @@ falsche Netz hatte oder ein Test das Modul nicht importieren konnte.
 
 Die Grenzen sind bewusst dokumentiert. Das Projekt ist kein Produktivsystem und
 soll keines sein; es zeigt den Aufbau, die Tests und die ehrliche Bewertung der
-verbleibenden Lücken. Der nächste sinnvolle Schritt wäre eine CI-Pipeline und
-ein Alertmanager, danach TLS und Authentifizierung für die Oberflächen.
+verbleibenden Lücken. Die CI ist inzwischen eingerichtet; der nächste sinnvolle
+Schritt wäre ein Alertmanager, danach TLS und Authentifizierung für die
+Oberflächen.
 
 ## 12. Dateien und Quellen
 
