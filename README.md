@@ -305,7 +305,7 @@ stammen aus demselben Lauf.
 | T12 | `docker start ml-ping-exporter` | Webhook mit `status=resolved` kommt an | bestanden |
 | T13 | HTTPS und Basic Auth | ohne Login 401, mit Login 200, HTTP auf 9090 abgelehnt | bestanden |
 | T14 | `scripts/verify.ps1` | alle Endpunkt-, TLS- und Zielprüfungen bestanden | bestanden |
-| T15 | GitHub Actions CI | Teststufen, Compose, Build und Integrationstest mit Alarmfall | wird beim Push geprüft |
+| T15 | GitHub Actions CI | Teststufen, Compose, Build und Integrationstest mit Alarmfall | bestanden (Lauf 49115955107, Integrationstest 2m44s) |
 
 Zusätzlich prüft `scripts/verify.ps1` die Endpunkte über HTTP und HTTPS, die
 Basic-Auth-Antworten, den Grafana-Login, alle aktiven Scrape-Ziele und den

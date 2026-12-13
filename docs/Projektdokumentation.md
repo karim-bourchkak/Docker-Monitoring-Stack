@@ -317,7 +317,7 @@ Das Projekt gilt als abgenommen, wenn:
 | T12 | Entwarnung zugestellt (`resolved`) | bestanden |
 | T13 | HTTPS und Basic Auth (401 ohne Login, 200 mit Login) | bestanden |
 | T14 | `scripts/verify.ps1` vollständig bestanden | bestanden |
-| T15 | GitHub Actions CI inklusive Integrationstest | wird beim Push geprüft |
+| T15 | GitHub Actions CI inklusive Integrationstest | bestanden (Lauf 49115955107) |
 
 Die vollständigen Rohausgaben stehen in [Verifikation.md](Verifikation.md).
 Die Screenshots liegen unter `images/` und zeigen Webseite, Scrape-Ziele,

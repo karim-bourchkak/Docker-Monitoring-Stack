@@ -165,5 +165,20 @@ geladen und ist nur nach Anmeldung verfügbar.
 Der erweiterte Workflow `.github/workflows/ci.yml` enthält zwei Jobs: Tests,
 Compose-Validierung und Image-Build sowie einen Integrationstest, der den Stack
 startet, TLS und Basic Auth prüft und den Alarmfall bis zum Webhook nachweist.
-Der erste Lauf für diese Erweiterung wird beim Push ausgelöst; das Ergebnis
-wird nach dem Lauf hier ergänzt, statt vorab behauptet.
+Der erste Lauf für diese Erweiterung war erfolgreich:
+
+```text
+Lauf 49115955107 (Commit 4f1b54f)
+Tests, Compose-Validierung und Image-Build: success (27 s)
+Integrationstest (Stack, TLS, Alertmanager): success (2 m 44 s)
+  - Stack starten: success
+  - Auf die Webseite warten: success
+  - TLS und Basic Auth prüfen: success
+  - Alarmfall bis zum Webhook nachweisen: success
+https://github.com/karim-bourchkak/Docker-Monitoring-Stack/actions/runs/49115955107
+```
+
+Der Integrationstest stoppte `ml-ping-exporter`, wartete auf `InstanceDown` und
+fand den Alarm sowohl im Log von `alert-sink` als auch in den APIs von
+Prometheus und Alertmanager, bevor der Stack mit `docker compose down -v`
+entfernt wurde.
