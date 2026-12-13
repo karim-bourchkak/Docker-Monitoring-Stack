@@ -93,7 +93,7 @@ nachträglich erfundene Stundenzahlen.
 | Konzeption | Dienste, Netze, Ports, Metriken und Alarmideen festlegen | Architektur und Dateistruktur |
 | Aufbau | Anwendung, Proxy, Exporter, Prometheus, Grafana, Compose | lauffähiger Stack |
 | Inbetriebnahme | Build, Start, Fehleranalyse | sieben Container, alle Ziele erreichbar |
-| Test | pytest, Endpunkte, Scrape-Ziele, Alarmfall | 12 Tests und 12 Abnahmeprüfungen bestanden |
+| Test | pytest, Endpunkte, Scrape-Ziele, Alarmfall | 12 Tests und 13 Abnahmeprüfungen bestanden |
 | Dokumentation | README, Projektdokumentation, Verifikationsausgabe | veröffentlichungsfähiges Repository |
 
 Arbeitsweise: kleine, überprüfbare Schritte. Nach jeder Änderung wurde der
@@ -280,6 +280,7 @@ Das Projekt gilt als abgenommen, wenn:
 | T10 | 7 Exporter-Tests | bestanden |
 | T11 | Alarm `InstanceDown` im Status `firing` | bestanden |
 | T12 | Wiederherstellung nach Neustart | bestanden |
+| T13 | GitHub Actions CI (Teststufen, Compose, Build) | bestanden (Lauf 49111711269) |
 
 Die vollständigen Rohausgaben stehen in [Verifikation.md](Verifikation.md).
 Die Screenshots liegen unter `images/` und zeigen Webseite, Scrape-Ziele,

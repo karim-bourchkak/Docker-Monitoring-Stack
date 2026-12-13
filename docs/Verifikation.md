@@ -88,6 +88,16 @@ app_visits_total 15.0
 Damit ist belegt, dass die Metrik beim ersten Request aus MySQL geladen wird
 und nicht mehr bis zum ersten Seitenaufruf bei `0` steht.
 
+## CI-Lauf in GitHub Actions
+
+Der Workflow `.github/workflows/ci.yml` lief für Commit `c9c8564` erfolgreich:
+
+```text
+Job "Tests, Compose-Validierung und Image-Build": success
+Dauer: 24 s
+https://github.com/karim-bourchkak/Docker-Monitoring-Stack/actions/runs/49111711269
+```
+
 ## Prometheus-Scrape-Ziele
 
 ```text

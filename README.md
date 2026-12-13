@@ -255,6 +255,7 @@ stammen aus demselben Lauf.
 | T10 | pytest Ping-Exporter | 7 Tests bestanden | bestanden |
 | T11 | `docker stop ml-app`, ca. 85 s warten | `InstanceDown` wechselt auf `firing` | bestanden (Screenshot) |
 | T12 | `docker start ml-app` | Container wieder `healthy`, Regel wieder `inactive` | bestanden |
+| T13 | GitHub Actions CI | Teststufen, Compose-Validierung und Image-Build | bestanden (Lauf 49111711269) |
 
 Zusätzlich prüft `scripts/verify.ps1` die vier HTTP-Endpunkte, alle aktiven
 Scrape-Ziele und den Containerstatus. Der Lauf endete mit

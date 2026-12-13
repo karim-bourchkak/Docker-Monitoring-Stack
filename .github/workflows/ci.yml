@@ -16,7 +16,7 @@ jobs:
 
     steps:
       - name: Repository auschecken
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Teststufe der Anwendung bauen und ausführen
         run: docker build --target test -t monitoring-app-test:ci ./app
