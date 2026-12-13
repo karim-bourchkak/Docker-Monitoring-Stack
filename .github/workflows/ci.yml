@@ -32,3 +32,60 @@ jobs:
 
       - name: Laufzeitimages bauen
         run: docker compose build
+
+  integration:
+    name: Integrationstest (Stack, TLS, Alertmanager)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Repository auschecken
+        uses: actions/checkout@v5
+
+      - name: Beispielkonfiguration als .env bereitstellen
+        run: cp .env.example .env
+
+      - name: Stack starten
+        run: docker compose up -d --build
+
+      - name: Auf die Webseite warten
+        run: |
+          for i in $(seq 1 60); do
+            if curl -fsS http://localhost:8080/healthz >/dev/null; then
+              echo "Webseite erreichbar"
+              exit 0
+            fi
+            sleep 3
+          done
+          docker compose ps
+          docker compose logs --tail=80
+          exit 1
+
+      - name: TLS und Basic Auth prüfen
+        run: |
+          source .env
+          echo "Prometheus ohne Login: $(curl -sk -o /dev/null -w '%{http_code}' https://localhost:9090/-/healthy)"
+          test "$(curl -sk -o /dev/null -w '%{http_code}' https://localhost:9090/-/healthy)" = "401"
+          test "$(curl -sk -u "$MONITORING_ADMIN_USER:$MONITORING_ADMIN_PASSWORD" -o /dev/null -w '%{http_code}' https://localhost:9090/-/healthy)" = "200"
+          test "$(curl -sk -o /dev/null -w '%{http_code}' https://localhost:9093/-/healthy)" = "401"
+          test "$(curl -sk -u "$MONITORING_ADMIN_USER:$MONITORING_ADMIN_PASSWORD" -o /dev/null -w '%{http_code}' https://localhost:9093/-/healthy)" = "200"
+          test "$(curl -sk -o /dev/null -w '%{http_code}' https://localhost:3000/api/health)" = "200"
+          test "$(curl -sk -u "$GF_SECURITY_ADMIN_USER:$GF_SECURITY_ADMIN_PASSWORD" -o /dev/null -w '%{http_code}' https://localhost:3000/api/user)" = "200"
+          test "$(curl -sk -o /dev/null -w '%{http_code}' https://localhost:8443/)" = "200"
+
+      - name: Alarmfall bis zum Webhook nachweisen
+        run: |
+          source .env
+          docker stop ml-ping-exporter
+          for i in $(seq 1 48); do
+            if docker logs ml-alert-sink 2>&1 | grep -q "status=firing name=InstanceDown"; then
+              break
+            fi
+            sleep 5
+          done
+          docker logs ml-alert-sink | grep "status=firing name=InstanceDown"
+          curl -sk -u "$MONITORING_ADMIN_USER:$MONITORING_ADMIN_PASSWORD" https://localhost:9090/api/v1/alerts | grep '"alertname":"InstanceDown"'
+          curl -sk -u "$MONITORING_ADMIN_USER:$MONITORING_ADMIN_PASSWORD" https://localhost:9093/api/v2/alerts | grep '"alertname":"InstanceDown"'
+
+      - name: Aufräumen
+        if: always()
+        run: docker compose down -v

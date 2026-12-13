@@ -58,18 +58,34 @@ services:
       start_period: 25s
 
   nginx:
-    image: nginx:1.27-alpine
+    build:
+      context: ./nginx
     container_name: ml-nginx
     restart: unless-stopped
     ports:
       - "8080:80"
+      - "8443:443"
+      - "3000:3000"
+      - "9090:9090"
+      - "9093:9093"
+    environment:
+      MONITORING_ADMIN_USER: ${MONITORING_ADMIN_USER:-admin}
+      MONITORING_ADMIN_PASSWORD: ${MONITORING_ADMIN_PASSWORD}
     volumes:
       - ./nginx/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./secrets:/etc/nginx/secrets
     depends_on:
       app:
         condition: service_healthy
+      grafana:
+        condition: service_started
+      prometheus:
+        condition: service_started
+      alertmanager:
+        condition: service_started
     networks:
       - frontend
+      - monitoring
     healthcheck:
       test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1/healthz || exit 1"]
       interval: 15s
@@ -85,8 +101,7 @@ services:
       - --config.file=/etc/prometheus/prometheus.yml
       - --storage.tsdb.path=/prometheus
       - --storage.tsdb.retention.time=15d
-    ports:
-      - "9090:9090"
+      - --web.external-url=https://localhost:9090/
     volumes:
       - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - ./prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
@@ -95,8 +110,45 @@ services:
       - app
       - node-exporter
       - ping-exporter
+      - alertmanager
     networks:
       - monitoring
+
+  alertmanager:
+    image: prom/alertmanager:v0.27.0
+    container_name: ml-alertmanager
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/alertmanager/alertmanager.yml
+      - --storage.path=/alertmanager
+      - --web.external-url=https://localhost:9093/
+    volumes:
+      - ./alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - alertmanager-data:/alertmanager
+    depends_on:
+      - alert-sink
+    networks:
+      - monitoring
+
+  alert-sink:
+    build:
+      context: ./alert-sink
+    container_name: ml-alert-sink
+    restart: unless-stopped
+    networks:
+      - monitoring
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import sys, urllib.request; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8080/healthz', timeout=3).status == 200 else 1)",
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
 
   node-exporter:
     image: prom/node-exporter:v1.8.2
@@ -133,13 +185,13 @@ services:
     image: grafana/grafana:11.2.2
     container_name: ml-grafana
     restart: unless-stopped
-    ports:
-      - "3000:3000"
     environment:
       GF_SECURITY_ADMIN_USER: ${GF_SECURITY_ADMIN_USER:-admin}
       GF_SECURITY_ADMIN_PASSWORD: ${GF_SECURITY_ADMIN_PASSWORD}
-      GF_AUTH_ANONYMOUS_ENABLED: "true"
-      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_SERVER_DOMAIN: localhost
+      GF_SERVER_ROOT_URL: https://localhost:3000/
+      GF_SECURITY_COOKIE_SECURE: "true"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
       GF_USERS_ALLOW_SIGN_UP: "false"
       GF_ANALYTICS_REPORTING_ENABLED: "false"
       GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
@@ -156,6 +208,7 @@ volumes:
   mysql-data:
   prometheus-data:
   grafana-data:
+  alertmanager-data:
 
 networks:
   frontend:

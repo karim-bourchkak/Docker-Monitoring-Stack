@@ -1,5 +1,6 @@
 # Geheimnisse und lokale Laufzeitdaten
 .env
+secrets/
 
 # Python
 __pycache__/

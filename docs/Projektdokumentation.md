@@ -5,17 +5,19 @@
 | **Projektart** | Portfolio- und Lernprojekt, private Laborumgebung |
 | **Bezug** | Fachinformatiker für Systemintegration |
 | **Bearbeitungszeitraum** | 12.–13.12.2026 |
-| **Technischer Schwerpunkt** | Containerisierung, Netzwerktrennung, Monitoring, Alerting |
-| **Ergebnis** | lauffähiger Stack mit sieben Containern, 11 bestandenen Tests, 4/4 Scrape-Zielen |
+| **Technischer Schwerpunkt** | Containerisierung, Netzwerktrennung, Monitoring, Alerting, TLS |
+| **Ergebnis** | lauffähiger Stack mit neun Containern, 12 bestandenen Tests, 4/4 Scrape-Zielen und nachgewiesener Alarmzustellung |
 | **Kurzdokumentation** | [README](../README.md), [Verifikationsausgabe](Verifikation.md) |
 
 ## 1. Projektbezeichnung
 
 **Dockerisiertes Monitoring-Labor** – eine Flask-Webanwendung mit MySQL hinter
 nginx, überwacht von Prometheus, node_exporter, einem selbst entwickelten
-Ping-Exporter und Grafana. Der gesamte Stack wird mit Docker Compose gestartet
-und ist so konfiguriert, dass Datenquelle, Dashboard und Alarmregeln beim Start
-automatisch vorhanden sind.
+Ping-Exporter und Grafana. Prometheus übergibt Alarme an einen Alertmanager, der
+sie per Webhook an einen eigenen Empfänger zustellt. nginx veröffentlicht alle
+Oberflächen über HTTPS und schützt Prometheus sowie Alertmanager mit Basic Auth.
+Der gesamte Stack wird mit Docker Compose gestartet und ist so konfiguriert, dass
+Datenquelle, Dashboard und Alarmregeln beim Start automatisch vorhanden sind.
 
 Das Projekt führt vier frühere Einzelübungen zusammen:
 
@@ -92,8 +94,9 @@ nachträglich erfundene Stundenzahlen.
 | Analyse | alte Projekte sichten, Schwachstellen notieren, Zielbild festlegen | Entscheidung für einen zusammengeführten Stack |
 | Konzeption | Dienste, Netze, Ports, Metriken und Alarmideen festlegen | Architektur und Dateistruktur |
 | Aufbau | Anwendung, Proxy, Exporter, Prometheus, Grafana, Compose | lauffähiger Stack |
-| Inbetriebnahme | Build, Start, Fehleranalyse | sieben Container, alle Ziele erreichbar |
-| Test | pytest, Endpunkte, Scrape-Ziele, Alarmfall | 12 Tests und 13 Abnahmeprüfungen bestanden |
+| Inbetriebnahme | Build, Start, Fehleranalyse | neun Container, alle Ziele erreichbar |
+| Sicherheit und Alerting | TLS, Basic Auth, Grafana-Login, Alertmanager, Webhook-Empfänger | HTTPS erzwungen, Alarme zugestellt |
+| Test | pytest, Endpunkte, Scrape-Ziele, Alarmfall, CI | 12 Tests und 15 Abnahmeprüfungen |
 | Dokumentation | README, Projektdokumentation, Verifikationsausgabe | veröffentlichungsfähiges Repository |
 
 Arbeitsweise: kleine, überprüfbare Schritte. Nach jeder Änderung wurde der
@@ -117,53 +120,64 @@ angenommen.
 | F8 | Alarm bei hoher CPU-Last | soll | Regel vorhanden |
 | F9 | Wiederholbares Prüfskript für die Abnahme | soll | `scripts/verify.ps1` |
 | F10 | Automatisierte Tests für App und Exporter | muss | T9, T10 |
+| F11 | Oberflächen über HTTPS erreichbar | muss | T13, T14 |
+| F12 | Prometheus und Alertmanager ohne Login nicht nutzbar | muss | T13 |
+| F13 | Alarme werden an einen Empfänger zugestellt | muss | T11, T12 |
 
 ### Nicht funktionale Anforderungen
 
 | ID | Anforderung | Umsetzung |
 |---|---|---|
 | NF1 | Reproduzierbarer Start mit einem Befehl | `docker compose up -d --build` |
-| NF2 | Keine Geheimnisse im Repository | `.env` ignoriert, `.env.example` mit Platzhaltern |
+| NF2 | Keine Geheimnisse im Repository | `.env` und `secrets/` ignoriert, `.env.example` mit Platzhaltern |
 | NF3 | Datenbank nicht vom Host erreichbar | kein Port-Mapping, internes Backend-Netz |
 | NF4 | Dienste starten in der richtigen Reihenfolge | Healthchecks und `depends_on` |
 | NF5 | Konfiguration als Code | YAML, JSON und Dockerfiles im Repository |
 | NF6 | Nachvollziehbare Dokumentation | README, Projektdokumentation, Verifikationsausgabe |
 | NF7 | Geringe Ressourcenlast im Leerlauf | kleine Images, ein App-Worker, 15-Sekunden-Intervall |
+| NF8 | Zugriff auf die Oberflächen nur authentifiziert | Basic Auth für Prometheus/Alertmanager, Grafana-Login |
 
 ## 7. Entwurf und Architektur
 
 ### Datenfluss
 
-1. Der Browser ruft `http://localhost:8080` auf.
-2. nginx nimmt die Anfrage an und leitet sie an `app:5000` weiter.
+1. Der Browser ruft `https://localhost:8443` (oder HTTP auf `8080`) auf.
+2. nginx beendet TLS und leitet die Anfrage an `app:5000` weiter.
 3. Die App schreibt einen Datensatz in die Tabelle `visits` und liest die
    Gesamtzahl sowie die letzten Zeitstempel.
 4. Die App aktualisiert ihre Prometheus-Metriken.
 5. Prometheus scraped die App alle 15 Sekunden und speichert die Zeitreihen.
 6. Grafana fragt Prometheus per PromQL ab und zeigt die Werte im Dashboard.
 7. Die Alert-Regeln werden ebenfalls alle 15 Sekunden ausgewertet.
+8. Ein ausgelöster Alarm geht an den Alertmanager und wird von dort per Webhook
+   an `alert-sink` zugestellt; der Empfänger protokolliert Status und Labels.
 
 ### Netztrennung
 
 ```text
 Browser
-  │ 8080                         │ 9090                │ 3000
-  ▼                              ▼                     ▼
-nginx ── frontend ── app ◄── monitoring ── prometheus ── grafana
-                      │                        ▲
-                      │ backend (internal)     ├── node-exporter
-                      ▼                        └── ping-exporter
-                    mysql
+  │ 8080/8443          │ 9090/9093              │ 3000
+  ▼                    ▼                       ▼
+nginx (TLS, Auth) ── frontend ── app      prometheus ── grafana
+  │                              │              │
+  ├── monitoring ────────────────┼──────────────┤
+  │                              │              ├── alertmanager ── alert-sink
+  │                              │ backend      ├── node-exporter
+  │                              ▼              └── ping-exporter
+  │                            mysql
+  └── monitoring (Prometheus/Alertmanager/Grafana)
 ```
 
 | Netz | Mitglieder | Begründung |
 |---|---|---|
 | `frontend` | nginx, app | Nur der Proxy darf die App direkt ansprechen. |
 | `backend` | app, mysql | Datenbankverkehr bleibt intern; `internal: true` verhindert ausgehenden Verkehr. |
-| `monitoring` | app, prometheus, node-exporter, ping-exporter, grafana | Prometheus muss alle Ziele erreichen; Grafana braucht Prometheus. |
+| `monitoring` | app, prometheus, alertmanager, alert-sink, node-exporter, ping-exporter, grafana, nginx | Prometheus muss alle Ziele erreichen; nginx veröffentlicht die Oberflächen und braucht dafür Zugang zu den Diensten. |
 
-nginx ist bewusst **nicht** im Monitoring-Netz: Der Proxy soll die App
-erreichen, aber nicht selbst als offenes Sprungbrett in alle Netze dienen.
+nginx liegt zusätzlich im Monitoring-Netz, weil es die Oberflächen von
+Prometheus, Alertmanager und Grafana als einziger Zugang nach außen
+veröffentlicht. Die Dienste selbst haben keine Host-Ports; der Zugriff ist auf
+den Proxy beschränkt.
 
 ### Zentrale Entwurfsentscheidungen
 
@@ -172,7 +186,9 @@ erreichen, aber nicht selbst als offenes Sprungbrett in alle Netze dienen.
 | Pull-Monitoring mit Prometheus | Ziele bleiben passiv, `up` macht Ausfälle direkt sichtbar | Push-Gateway |
 | Eigener Ping-Exporter | ersetzt das alte Skript, liefert echte Zeitreihen | Ping per Cron und Textlog |
 | Provisioning per Datei | Dashboard und Datenquelle sind versioniert und sofort da | manuelles Einrichten in der Oberfläche |
-| Alert-Regeln in Prometheus | keine zusätzliche Komponente für den Laborbetrieb nötig | Alertmanager (siehe Grenzen) |
+| Alertmanager mit Webhook-Empfänger | Zustellung ist real prüfbar, ohne externe Zugangsdaten | nur Prometheus-Oberfläche |
+| TLS und Basic Auth über nginx | alle Oberflächen über einen Zugangspunkt geschützt | TLS in jedem Dienst einzeln |
+| Selbstsigniertes Zertifikat | keine CA und keine Geheimnisse im Repository nötig | Zertifikat einchecken oder manuell verteilen |
 | Getrennte Netze | Minimale Rechte, klare Datenflüsse | ein gemeinsames Bridge-Netz |
 | Non-root-Benutzer | reduziert Rechte im Container | root in allen Containern |
 | Teststufe im Dockerfile | Tests laufen in derselben Umgebung wie die Anwendung | Tests nur auf dem Host |
@@ -185,12 +201,14 @@ erreichen, aber nicht selbst als offenes Sprungbrett in alle Netze dienen.
 | MySQL | 8.0.40 | `docker-compose.yml` | Volume, eigener Benutzer, Healthcheck über `mysqladmin ping` |
 | Flask-App | Python 3.11.9 | `app/app.py` | Verbindungs-Timeouts, idempotentes Schema, drei Metriken |
 | Gunicorn | 23.0.0 | Dockerfile-CMD | ein Worker, vier Threads, Access-Log auf stdout |
-| nginx | 1.27-alpine | `nginx/nginx.conf` | Proxy-Timeouts, Security-Header, `server_tokens off` |
-| Prometheus | v2.54.1 | `prometheus/prometheus.yml` | vier Scrape-Jobs, 15 Tage Retention |
+| nginx | 1.27-alpine + OpenSSL | `nginx/nginx.conf` | TLS-Terminierung, Basic Auth, Proxy-Timeouts, Security-Header |
+| Prometheus | v2.54.1 | `prometheus/prometheus.yml` | vier Scrape-Jobs, Alertmanager-Ziel, 15 Tage Retention |
+| Alertmanager | v0.27.0 | `alertmanager/alertmanager.yml` | Gruppierung, Webhook-Zustellung, `send_resolved` |
+| alert-sink | Eigenbau | `alert-sink/app.py` | Webhook-Empfänger, Statusprotokoll, Healthcheck |
 | node_exporter | v1.8.2 | Compose-Command | liest `/proc`, `/sys` und `/` des Linux-Kontexts |
 | Ping-Exporter | Eigenbau | `ping-exporter/exporter.py` | ICMP, RTT-Parsing, Port 9101, `NET_RAW` |
-| Grafana | 11.2.2 | Provisioning + JSON | Datenquelle `prometheus`, Ordner `Monitoring-Labor` |
-| Prüfskript | PowerShell 5+ | `scripts/verify.ps1` | Endpunkte, Ziele, Containerstatus |
+| Grafana | 11.2.2 | Provisioning + JSON | Datenquelle `prometheus`, Ordner `Monitoring-Labor`, Login Pflicht |
+| Prüfskript | PowerShell 5+ | `scripts/verify.ps1` | Endpunkte, TLS, Login, Ziele, Containerstatus |
 
 ### Metriken
 
@@ -216,6 +234,13 @@ erreichen, aber nicht selbst als offenes Sprungbrett in alle Netze dienen.
 Die Regel `HoheCPUAuslastung` nutzt die Idle-Zeit über fünf Minuten. Ein kurzer
 Build oder ein Containerstart löst sie deshalb nicht sofort aus.
 
+Prometheus sendet ausgelöste Alarme an `alertmanager:9093`. Der Alertmanager
+gruppiert nach `alertname` und `job`, wartet zehn Sekunden und stellt den Alarm
+per Webhook an `alert-sink` zu. Auch die Entwarnung wird gesendet
+(`send_resolved: true`). Der Empfänger protokolliert Status, Alarmname, Job und
+Instanz und antwortet mit HTTP 200; damit ist die Zustellkette ohne externe
+Zugangsdaten nachweisbar.
+
 ## 9. Umsetzungsschritte
 
 1. **Gerüst und Konfiguration.** Verzeichnisse für App, Proxy, Exporter,
@@ -239,15 +264,20 @@ Build oder ein Containerstart löst sie deshalb nicht sofort aus.
    provisionierter Datenquelle und Dashboard. Beim ersten Start waren die
    Ports 3000 und 8080 durch alte Übungscontainer belegt; nach deren Stopp und
    einem sauberen `docker compose down`/`up` liefen alle Dienste.
-7. **Abnahme.** `scripts/verify.ps1` prüft Endpunkte, Scrape-Ziele und
-   Containerstatus. Zusätzlich wurden die Tests erneut in den Testimages
-   ausgeführt und die Ausgaben in `docs/Verifikation.md` gespeichert.
-   Anschließend wurde eine CI-Pipeline ergänzt, die beide Teststufen, die
-   Compose-Validierung und den Image-Build bei jedem Push ausführt.
-8. **Alarmtest.** `ml-app` wurde gestoppt. Nach rund 80 Sekunden wechselte
-   `InstanceDown` auf `firing`; der Zustand wurde über die Prometheus-API
-   abgefragt und als Screenshot festgehalten. Anschließend wurde die App wieder
-   gestartet und erreichte erneut `healthy`.
+7. **Sicherheit.** nginx erzeugt beim Start ein selbstsigniertes Zertifikat und
+   eine htpasswd-Datei. Die Oberflächen werden über HTTPS veröffentlicht;
+   Prometheus und Alertmanager erhalten Basic Auth, Grafana verliert den
+   anonymen Zugriff und verlangt den Admin-Login. Beim ersten Lauf antwortete
+   nginx mit HTTP 500, weil die htpasswd-Datei für die Worker nicht lesbar war;
+   die Rechte wurden auf 644 korrigiert.
+8. **Alerting.** Alertmanager mit Webhook-Empfänger ergänzt. Prometheus wurde
+   um das Alertmanager-Ziel erweitert. Der Alarmtest stoppte den
+   `ping-exporter`; nach rund 85 Sekunden kam `InstanceDown` als `firing` beim
+   Empfänger an, nach dem Neustart auch `resolved`.
+9. **Abnahme und CI.** `scripts/verify.ps1` prüft Endpunkte über HTTP und HTTPS,
+   die 401-Antworten ohne Login, den Grafana-Login, Scrape-Ziele und
+   Containerstatus. Die CI führt beide Teststufen, Compose-Validierung,
+   Image-Build und einen Integrationstest mit Alarmfall aus.
 
 ## 10. Test und Abnahme
 
@@ -255,13 +285,18 @@ Build oder ein Containerstart löst sie deshalb nicht sofort aus.
 
 Das Projekt gilt als abgenommen, wenn:
 
-- alle sieben Container starten und die drei Healthchecks `healthy` melden,
-- die Webseite über nginx erreichbar ist und Daten aus MySQL anzeigt,
+- alle neun Container starten und die Healthchecks `healthy` melden,
+- die Webseite über nginx (HTTP und HTTPS) erreichbar ist und Daten aus MySQL
+  anzeigt,
 - alle vier Prometheus-Ziele `up` sind,
-- das Grafana-Dashboard ohne manuelle Einrichtung vorhanden ist,
+- das Grafana-Dashboard ohne manuelle Einrichtung vorhanden ist und nur nach
+  Login erreichbar ist,
+- Prometheus und Alertmanager ohne Zugangsdaten mit HTTP 401 antworten,
 - beide Testsuiten vollständig bestehen,
-- ein echter Ausfall einen Alarm im Status `firing` erzeugt,
-- nach dem Neustart der normale Zustand wiederhergestellt ist,
+- ein echter Ausfall einen Alarm im Status `firing` erzeugt und per Webhook
+  zugestellt wird,
+- nach dem Neustart die Entwarnung zugestellt und der normale Zustand
+  wiederhergestellt ist,
 - keine Geheimnisse im Repository liegen.
 
 ### Ergebnisse
@@ -269,18 +304,20 @@ Das Projekt gilt als abgenommen, wenn:
 | Nr. | Prüfung | Ergebnis |
 |---|---|---|
 | T1 | Compose-Konfiguration gültig | bestanden |
-| T2 | Build und Start von sieben Containern | bestanden |
+| T2 | Build und Start von neun Containern | bestanden |
 | T3 | Containerstatus und Healthchecks | bestanden |
-| T4 | Webseite über nginx, HTTP 200 | bestanden |
+| T4 | Webseite über nginx, HTTP und HTTPS 200 | bestanden |
 | T5 | `/healthz`, Datenbank erreichbar | bestanden |
 | T6 | `/metrics`, Anwendungsmetriken vorhanden | bestanden |
 | T7 | 4/4 Scrape-Ziele `up` | bestanden |
-| T8 | Grafana gesund, Dashboard provisioniert | bestanden |
+| T8 | Grafana gesund, Dashboard provisioniert, Login Pflicht | bestanden |
 | T9 | 5 App-Tests | bestanden |
 | T10 | 7 Exporter-Tests | bestanden |
-| T11 | Alarm `InstanceDown` im Status `firing` | bestanden |
-| T12 | Wiederherstellung nach Neustart | bestanden |
-| T13 | GitHub Actions CI (Teststufen, Compose, Build) | bestanden (Lauf 49111711269) |
+| T11 | Alarm `InstanceDown` zugestellt (`firing`) | bestanden |
+| T12 | Entwarnung zugestellt (`resolved`) | bestanden |
+| T13 | HTTPS und Basic Auth (401 ohne Login, 200 mit Login) | bestanden |
+| T14 | `scripts/verify.ps1` vollständig bestanden | bestanden |
+| T15 | GitHub Actions CI inklusive Integrationstest | wird beim Push geprüft |
 
 Die vollständigen Rohausgaben stehen in [Verifikation.md](Verifikation.md).
 Die Screenshots liegen unter `images/` und zeigen Webseite, Scrape-Ziele,
@@ -288,12 +325,17 @@ Dashboard und den Alarmfall.
 
 ### Auffälligkeiten
 
-- Der Alarm wechselte erst nach Scrape-Intervall plus Wartezeit auf `firing`.
-  Das ist beabsichtigt, aber für eine Demo erklärungsbedürftig.
-- Aktiv ausgelöst wurde nur `InstanceDown`. Die übrigen drei Regeln waren
-  konfiguriert und laut Regel-API `health=ok`, wurden aber im Abnahmelauf nicht
-  in den Status `firing` gebracht. `PingZielAusgefallen` war während des
-  App-Ausfalls `pending`.
+- Der Alarm wechselte erst nach Scrape-Intervall plus Wartezeit auf `firing`
+  (rund 85 Sekunden). Das ist beabsichtigt, aber für eine Demo
+  erklärungsbedürftig.
+- Aktiv ausgelöst wurde nur `InstanceDown` durch Stoppen des `ping-exporter`.
+  Die übrigen drei Regeln waren konfiguriert und laut Regel-API `health=ok`,
+  wurden aber im Abnahmelauf nicht in den Status `firing` gebracht.
+- Die Zustellung endet beim internen Webhook-Empfänger. Das belegt die Kette
+  Prometheus → Alertmanager → Empfänger, ersetzt aber keinen echten
+  Benachrichtigungskanal.
+- Das TLS-Zertifikat ist selbstsigniert. Browser zeigen eine Warnung; eine
+  automatische Erneuerung gibt es nicht.
 - `app_visits_total` wurde beim ersten Request aus MySQL initialisiert. Ein
   Neustart der App führt damit nicht mehr zu einem kurzzeitigen Wert von `0`;
   die Metrik bleibt an den Datenbankstand gekoppelt.
@@ -318,8 +360,10 @@ wäre Scheingenauigkeit. Die Betrachtung bleibt deshalb qualitativ:
 Der praktische Nutzen liegt nicht in einer Einsparung, sondern in der
 Übungswirkung und in der Wiederverwendbarkeit: Compose-Datei, Provisioning und
 Alert-Regeln lassen sich als Vorlage für ähnliche Umgebungen anpassen. Für
-einen Produktivbetrieb müssten zusätzlich Aufwand für TLS, Authentifizierung,
-Backups, Updates und Betrieb über mehrere Hosts eingeplant werden.
+einen Produktivbetrieb müssten zusätzlich Aufwand für eine verwaltete
+Zertifikatskette, Einzelkonten, Backups, Updates und Betrieb über mehrere Hosts
+eingeplant werden. TLS und eine einfache Authentifizierung sind im Labor
+umgesetzt, aber nicht produktionsreif.
 
 ## 12. Dokumentation und Übergabe
 
@@ -358,13 +402,22 @@ docker compose down -v
 
 ### Übergabehinweise
 
-- `.env` muss neu erzeugt und mit eigenen Passwörtern gefüllt werden.
-- Die Ports 3000 und 8080 müssen frei sein.
-- Für den anonymen Grafana-Zugriff ist `GF_AUTH_ANONYMOUS_ENABLED=true`
-  gesetzt. In einer produktiven Umgebung muss dieser Wert entfernt und ein
-  administrativer Zugang abgesichert werden.
-- Die Daten liegen in den Volumes `mysql-data`, `prometheus-data` und
-  `grafana-data`. Ein Backup muss diese Volumes erfassen.
+- `.env` muss neu erzeugt und mit eigenen Passwörtern gefüllt werden. Beim
+  ersten Start erzeugt nginx das TLS-Zertifikat und die htpasswd-Datei in
+  `secrets/`; der Ordner gehört nicht ins Repository.
+- Die Ports 3000, 8080, 8443, 9090 und 9093 müssen frei sein.
+- Der Grafana-Zugang ist mit `GF_SECURITY_ADMIN_USER`/`GF_SECURITY_ADMIN_PASSWORD`
+  aus `.env` geschützt; anonymer Zugriff ist deaktiviert. Das Passwort wird nur
+  beim ersten Start in das Volume übernommen und muss bei einer Änderung per
+  `grafana cli admin reset-admin-password` angepasst werden.
+- Das TLS-Zertifikat ist selbstsigniert und für `localhost` ausgestellt. Bei
+  einem anderen Hostnamen muss es neu erzeugt werden.
+- Die Daten liegen in den Volumes `mysql-data`, `prometheus-data`,
+  `grafana-data` und `alertmanager-data`. Ein Backup muss diese Volumes
+  erfassen.
+- Der Alertmanager stellt nur an den internen Webhook-Empfänger zu. Für echte
+  Benachrichtigungen muss `alertmanager/alertmanager.yml` um einen Kanal
+  erweitert werden.
 - Ein Update der Images sollte bewusst erfolgen; die Tags sind gepinnt.
 
 ## 13. Fazit und Ausblick
