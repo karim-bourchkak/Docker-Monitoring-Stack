@@ -286,6 +286,10 @@ Dashboard und den Alarmfall.
 
 - Der Alarm wechselte erst nach Scrape-Intervall plus Wartezeit auf `firing`.
   Das ist beabsichtigt, aber für eine Demo erklärungsbedürftig.
+- Aktiv ausgelöst wurde nur `InstanceDown`. Die übrigen drei Regeln waren
+  konfiguriert und laut Regel-API `health=ok`, wurden aber im Abnahmelauf nicht
+  in den Status `firing` gebracht. `PingZielAusgefallen` war während des
+  App-Ausfalls `pending`.
 - `app_visits_total` beginnt nach einem App-Neustart wieder bei `0`, weil die
   Metrik nur beim Seitenaufruf gesetzt wird. Die Datenbank behält die echte
   Anzahl. Für eine dauerhafte Anzeige wäre ein eigener DB-Exporter oder eine

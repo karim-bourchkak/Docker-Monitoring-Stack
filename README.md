@@ -265,6 +265,14 @@ PingZielAusgefallen / pending / activeAt 2026-12-13T12:02:55Z
 Der Screenshot zeigt den Status `FIRING` mit Schweregrad `critical` und dem
 Wert `0`. Nach dem Neustart der Anwendung war die Regel wieder `inactive`.
 
+**Abgrenzung des Alarmtests:** Aktiv ausgelöst wurde nur `InstanceDown`.
+`PingZielAusgefallen` erreichte während der Störung den Status `pending`, weil
+die gestoppte App auch als Ping-Ziel dient. `DatenbankNichtErreichbar` und
+`HoheCPUAuslastung` wurden nicht separat provoziert; für alle vier Regeln
+bestätigte die Prometheus-API jedoch `health=ok`, also eine gültige Auswertung.
+Damit ist die Funktionskette des Alertings belegt, nicht jeder einzelne
+Auslöser.
+
 ## 7. Screenshots
 
 Alle Aufnahmen stammen aus dem realen Stack; es sind keine Mockups oder
