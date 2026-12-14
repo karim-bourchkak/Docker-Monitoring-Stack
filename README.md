@@ -316,7 +316,7 @@ stammen aus demselben Lauf.
 | T12 | `docker start ml-ping-exporter` | Webhook mit `status=resolved` kommt an | bestanden |
 | T13 | HTTPS und Basic Auth | ohne Login 401, mit Login 200, HTTP auf 9090 abgelehnt | bestanden |
 | T14 | `scripts/verify.ps1` | alle Endpunkt-, TLS- und Zielprüfungen bestanden | bestanden |
-| T15 | GitHub Actions CI | Teststufen, Compose, Build, Trivy-Scan und Integrationstest mit Alarmfall | bestanden (Lauf 49115955107, Integrationstest 2m44s) |
+| T15 | GitHub Actions CI | Teststufen, Compose, Build, Trivy-Scan und Integrationstest mit Alarmfall | bestanden (Lauf 49187554214, drei Jobs, Integrationstest 2m50s) |
 | T16 | Trivy-Scan der selbst gebauten Images | keine bekannten behebbaren HIGH/CRITICAL | bestanden (`app`, `ping-exporter`, `alert-sink`, `nginx`: je 0/0) |
 | T17 | Images per Digest gepinnt | alle Fremdimages mit `@sha256` | bestanden |
 

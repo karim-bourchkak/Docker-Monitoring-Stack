@@ -224,18 +224,19 @@ vier Eigenbauten.
 Der Workflow `.github/workflows/ci.yml` enthält drei Jobs: Tests,
 Compose-Validierung und Image-Build, einen Trivy-Scan der selbst gebauten
 Images sowie einen Integrationstest, der den Stack startet, TLS und Basic Auth
-prüft und den Alarmfall bis zum Webhook nachweist. Der Lauf für die
-Erweiterung um TLS, Alertmanager und Integrationstest war erfolgreich:
+prüft und den Alarmfall bis zum Webhook nachweist. Der Lauf mit allen drei
+Jobs war erfolgreich:
 
 ```text
-Lauf 49115955107 (Commit 4f1b54f)
-Tests, Compose-Validierung und Image-Build: success (27 s)
-Integrationstest (Stack, TLS, Alertmanager): success (2 m 44 s)
+Lauf 49187554214 (Commit aaf8fe8)
+Tests, Compose-Validierung und Image-Build: success (34 s)
+Trivy-Scan der selbst gebauten Images: success (1 m 37 s)
+Integrationstest (Stack, TLS, Alertmanager): success (2 m 50 s)
   - Stack starten: success
   - Auf die Webseite warten: success
   - TLS und Basic Auth prüfen: success
   - Alarmfall bis zum Webhook nachweisen: success
-https://github.com/karim-bourchkak/Docker-Monitoring-Stack/actions/runs/49115955107
+https://github.com/karim-bourchkak/Docker-Monitoring-Stack/actions/runs/49187554214
 ```
 
 Der Integrationstest stoppte `ml-ping-exporter`, wartete auf `InstanceDown` und

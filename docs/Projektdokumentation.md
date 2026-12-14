@@ -329,7 +329,7 @@ Das Projekt gilt als abgenommen, wenn:
 | T12 | Entwarnung zugestellt (`resolved`) | bestanden |
 | T13 | HTTPS und Basic Auth (401 ohne Login, 200 mit Login) | bestanden |
 | T14 | `scripts/verify.ps1` vollständig bestanden | bestanden |
-| T15 | GitHub Actions CI inklusive Integrationstest | bestanden (Lauf 49115955107) |
+| T15 | GitHub Actions CI inklusive Trivy-Scan und Integrationstest | bestanden (Lauf 49187554214, drei Jobs) |
 | T16 | Trivy-Scan der selbst gebauten Images | bestanden (4 Images, je 0 HIGH / 0 CRITICAL) |
 | T17 | Alle Images per Digest gepinnt | bestanden |
 
