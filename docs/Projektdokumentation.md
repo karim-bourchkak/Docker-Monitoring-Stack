@@ -4,9 +4,9 @@
 |---|---|
 | **Projektart** | Portfolio- und Lernprojekt, private Laborumgebung |
 | **Bezug** | Fachinformatiker für Systemintegration |
-| **Bearbeitungszeitraum** | 12.–13.12.2026 |
-| **Technischer Schwerpunkt** | Containerisierung, Netzwerktrennung, Monitoring, Alerting, TLS |
-| **Ergebnis** | lauffähiger Stack mit neun Containern, 12 bestandenen Tests, 4/4 Scrape-Zielen und nachgewiesener Alarmzustellung |
+| **Bearbeitungszeitraum** | 12.–14.12.2026 |
+| **Technischer Schwerpunkt** | Containerisierung, Netzwerktrennung, Monitoring, Alerting, TLS, Image-Scan |
+| **Ergebnis** | lauffähiger Stack mit neun Containern, 12 bestandenen Tests, 4/4 Scrape-Zielen, nachgewiesener Alarmzustellung und geprüften Images |
 | **Kurzdokumentation** | [README](../README.md), [Verifikationsausgabe](Verifikation.md) |
 
 ## 1. Projektbezeichnung
@@ -96,7 +96,7 @@ nachträglich erfundene Stundenzahlen.
 | Aufbau | Anwendung, Proxy, Exporter, Prometheus, Grafana, Compose | lauffähiger Stack |
 | Inbetriebnahme | Build, Start, Fehleranalyse | neun Container, alle Ziele erreichbar |
 | Sicherheit und Alerting | TLS, Basic Auth, Grafana-Login, Alertmanager, Webhook-Empfänger | HTTPS erzwungen, Alarme zugestellt |
-| Test | pytest, Endpunkte, Scrape-Ziele, Alarmfall, CI | 12 Tests und 15 Abnahmeprüfungen |
+| Test | pytest, Endpunkte, Scrape-Ziele, Alarmfall, Image-Scan, CI | 12 Tests und 17 Abnahmeprüfungen |
 | Dokumentation | README, Projektdokumentation, Verifikationsausgabe | veröffentlichungsfähiges Repository |
 
 Arbeitsweise: kleine, überprüfbare Schritte. Nach jeder Änderung wurde der
@@ -136,6 +136,7 @@ angenommen.
 | NF6 | Nachvollziehbare Dokumentation | README, Projektdokumentation, Verifikationsausgabe |
 | NF7 | Geringe Ressourcenlast im Leerlauf | kleine Images, ein App-Worker, 15-Sekunden-Intervall |
 | NF8 | Zugriff auf die Oberflächen nur authentifiziert | Basic Auth für Prometheus/Alertmanager, Grafana-Login |
+| NF9 | Images reproduzierbar pinnen und auf Schwachstellen prüfen | Version plus `sha256`-Digest, Trivy-Scan in der CI, aktuelle Basis-Distribution |
 
 ## 7. Entwurf und Architektur
 
@@ -193,21 +194,24 @@ den Proxy beschränkt.
 | Non-root-Benutzer | reduziert Rechte im Container | root in allen Containern |
 | Teststufe im Dockerfile | Tests laufen in derselben Umgebung wie die Anwendung | Tests nur auf dem Host |
 | CI in GitHub Actions | Tests und Compose-Prüfung laufen bei jedem Push | nur lokale Teststufe |
+| Version plus Digest | Image-Bytes sind reproduzierbar, Tags können sich nicht unbemerkt verschieben | nur Tag-Pinning |
+| Trivy-Scan der eigenen Images | behebbare HIGH/CRITICAL-Treffer stoppen die CI | Scan nur manuell oder gar nicht |
+| Sicherheitsupdates im Build | Basis-Distribution wird beim Build aktualisiert | veraltete Basis-Images übernehmen |
 
 ## 8. Komponenten und Konfiguration
 
 | Komponente | Version | Konfiguration | Besonderheit |
 |---|---|---|---|
-| MySQL | 8.0.40 | `docker-compose.yml` | Volume, eigener Benutzer, Healthcheck über `mysqladmin ping` |
-| Flask-App | Python 3.11.9 | `app/app.py` | Verbindungs-Timeouts, idempotentes Schema, drei Metriken |
+| MySQL | 8.0.46 (Digest) | `docker-compose.yml` | Volume, eigener Benutzer, Healthcheck über `mysqladmin ping` |
+| Flask-App | Python 3.11 (Digest) | `app/app.py` | Verbindungs-Timeouts, idempotentes Schema, drei Metriken |
 | Gunicorn | 23.0.0 | Dockerfile-CMD | ein Worker, vier Threads, Access-Log auf stdout |
-| nginx | 1.27-alpine + OpenSSL | `nginx/nginx.conf` | TLS-Terminierung, Basic Auth, Proxy-Timeouts, Security-Header |
-| Prometheus | v2.54.1 | `prometheus/prometheus.yml` | vier Scrape-Jobs, Alertmanager-Ziel, 15 Tage Retention |
-| Alertmanager | v0.27.0 | `alertmanager/alertmanager.yml` | Gruppierung, Webhook-Zustellung, `send_resolved` |
+| nginx | 1.27-alpine (Digest) + OpenSSL | `nginx/nginx.conf` | TLS-Terminierung, Basic Auth, Proxy-Timeouts, Security-Header |
+| Prometheus | v3.17.0 (Digest) | `prometheus/prometheus.yml` | vier Scrape-Jobs, Alertmanager-Ziel, 15 Tage Retention |
+| Alertmanager | v0.35.1 (Digest) | `alertmanager/alertmanager.yml` | Gruppierung, Webhook-Zustellung, `send_resolved` |
 | alert-sink | Eigenbau | `alert-sink/app.py` | Webhook-Empfänger, Statusprotokoll, Healthcheck |
-| node_exporter | v1.8.2 | Compose-Command | liest `/proc`, `/sys` und `/` des Linux-Kontexts |
+| node_exporter | v1.13.1 (Digest) | Compose-Command | liest `/proc`, `/sys` und `/` des Linux-Kontexts |
 | Ping-Exporter | Eigenbau | `ping-exporter/exporter.py` | ICMP, RTT-Parsing, Port 9101, `NET_RAW` |
-| Grafana | 11.2.2 | Provisioning + JSON | Datenquelle `prometheus`, Ordner `Monitoring-Labor`, Login Pflicht |
+| Grafana | 12.4.17 (Digest) | Provisioning + JSON | Datenquelle `prometheus`, Ordner `Monitoring-Labor`, Login Pflicht |
 | Prüfskript | PowerShell 5+ | `scripts/verify.ps1` | Endpunkte, TLS, Login, Ziele, Containerstatus |
 
 ### Metriken
@@ -277,7 +281,13 @@ Zugangsdaten nachweisbar.
 9. **Abnahme und CI.** `scripts/verify.ps1` prüft Endpunkte über HTTP und HTTPS,
    die 401-Antworten ohne Login, den Grafana-Login, Scrape-Ziele und
    Containerstatus. Die CI führt beide Teststufen, Compose-Validierung,
-   Image-Build und einen Integrationstest mit Alarmfall aus.
+   Image-Build, Trivy-Scan und einen Integrationstest mit Alarmfall aus.
+10. **Image-Härtung.** Alle Fremdimages wurden auf aktuelle Versionen angehoben
+    und zusätzlich per `sha256`-Digest gepinnt. Die selbst gebauten Images
+    spielen beim Build die Sicherheitsupdates der Basis-Distribution ein und
+    entfernen `pip`, `setuptools` und `wheel` aus der Laufzeitstufe. Ein
+    Trivy-Scan bestätigte für alle vier Eigenbauten `0 HIGH / 0 CRITICAL`
+    (behebbar); die CI wiederholt den Scan bei jedem Push.
 
 ## 10. Test und Abnahme
 
@@ -297,6 +307,8 @@ Das Projekt gilt als abgenommen, wenn:
   zugestellt wird,
 - nach dem Neustart die Entwarnung zugestellt und der normale Zustand
   wiederhergestellt ist,
+- die selbst gebauten Images keine bekannten behebbaren HIGH/CRITICAL-
+  Schwachstellen enthalten,
 - keine Geheimnisse im Repository liegen.
 
 ### Ergebnisse
@@ -318,10 +330,12 @@ Das Projekt gilt als abgenommen, wenn:
 | T13 | HTTPS und Basic Auth (401 ohne Login, 200 mit Login) | bestanden |
 | T14 | `scripts/verify.ps1` vollständig bestanden | bestanden |
 | T15 | GitHub Actions CI inklusive Integrationstest | bestanden (Lauf 49115955107) |
+| T16 | Trivy-Scan der selbst gebauten Images | bestanden (4 Images, je 0 HIGH / 0 CRITICAL) |
+| T17 | Alle Images per Digest gepinnt | bestanden |
 
 Die vollständigen Rohausgaben stehen in [Verifikation.md](Verifikation.md).
-Die Screenshots liegen unter `images/` und zeigen Webseite, Scrape-Ziele,
-Dashboard und den Alarmfall.
+Die Screenshots liegen unter `images/` und zeigen Webseite über HTTPS,
+Prometheus-Ziele, Grafana-Login, Dashboard, den Alarmfall und den Alertmanager.
 
 ### Auffälligkeiten
 
@@ -341,7 +355,13 @@ Dashboard und den Alarmfall.
   die Metrik bleibt an den Datenbankstand gekoppelt.
 - Auf Docker Desktop bezieht sich `node_exporter` auf den Linux-Kontext der
   virtuellen Maschine, nicht auf Windows selbst. Die Werte sind real, aber
-  nicht mit einem natives Windows-Monitoring gleichzusetzen.
+  nicht mit einem nativen Windows-Monitoring gleichzusetzen.
+- Der Trivy-Scan der Fremdimages zeigt weiterhin einzelne behebbare Treffer
+  (MySQL: 1 critical, Prometheus/Alertmanager: je 1 high, Grafana: 7 high). Sie
+  stammen aus Distributionspaketen, die nur der jeweilige Hersteller mit einem
+  neuen Image aktualisiert. Deshalb prüft das CI-Gate nur die vier selbst
+  gebauten Images; ein automatischer Update-Mechanismus (Renovate/Dependabot)
+  fehlt weiterhin.
 
 ## 11. Wirtschaftliche Betrachtung
 
@@ -418,7 +438,12 @@ docker compose down -v
 - Der Alertmanager stellt nur an den internen Webhook-Empfänger zu. Für echte
   Benachrichtigungen muss `alertmanager/alertmanager.yml` um einen Kanal
   erweitert werden.
-- Ein Update der Images sollte bewusst erfolgen; die Tags sind gepinnt.
+- Ein Update der Images sollte bewusst erfolgen; die Compose-Datei pinnt
+  Version **und** Digest. Nach einem Update müssen die Digests neu ermittelt
+  werden (`docker inspect --format '{{index .RepoDigests 0}}' <image>`), sonst
+  bleibt der alte Stand aktiv.
+- Die selbst gebauten Images lassen sich jederzeit erneut prüfen:
+  `docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:0.58.0 image --severity HIGH,CRITICAL --ignore-unfixed monitoring-lab-app:latest`.
 
 ## 13. Fazit und Ausblick
 
@@ -429,18 +454,19 @@ Erst Healthchecks, Metriken, Ziele und ein getesteter Alarmfall machen den
 Zustand überprüfbar.
 
 Die ehrliche Bewertung: Der Stack ist für Lernen und Präsentation geeignet, aber
-nicht für den Produktivbetrieb. Es fehlen TLS, Authentifizierung, Alertmanager,
-Backups und Ressourcenlimits. Die CI deckt bisher Teststufen,
-Compose-Validierung und Image-Build ab, nicht den kompletten Stack. Diese
-Lücken sind dokumentiert und nicht versteckt.
+nicht für den Produktivbetrieb. TLS, Authentifizierung, Alertmanager,
+Integrationstest, Digest-Pinning und ein Scan der eigenen Images sind umgesetzt.
+Es fehlen weiterhin eine verwaltete Zertifikatskette, echte
+Benachrichtigungskanäle, Backups, Ressourcenlimits und ein automatischer
+Update-Prozess. Diese Lücken sind dokumentiert und nicht versteckt.
 
 Sinnvolle nächste Schritte wären:
 
-1. Integrationstests in der CI, die den Stack starten und den Alarmfall prüfen.
-2. Alertmanager mit einer Testbenachrichtigung.
-3. TLS und Authentifizierung über einen vorgeschalteten Proxy.
+1. Ein echter Benachrichtigungskanal (E-Mail oder Matrix) mit Testalarm.
+2. Eine verwaltete Zertifikatskette (step-ca oder Let's Encrypt) und HSTS.
+3. OIDC und Einzelkonten statt eines gemeinsamen Basic-Auth-Kontos.
 4. nginx- und MySQL-Exporter für vollständigere Metriken.
-5. Ressourcenlimits und ein Backup-Konzept für einen Dauerbetrieb.
+5. Ressourcenlimits, Backup-Konzept und automatische Image-Updates.
 
 Damit wäre aus dem Labor schrittweise eine Umgebung, die auch höheren
 Ansprüchen standhält – ohne die Transparenz über die Grenzen zu verlieren.

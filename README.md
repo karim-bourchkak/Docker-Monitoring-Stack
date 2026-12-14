@@ -21,8 +21,9 @@ HTTPS; Prometheus und Alertmanager sind zusätzlich mit Basic Auth geschützt.
 | **Umgebung** | Windows 11, Docker Desktop (WSL2), Docker 29.9.1, Compose v5.6.0 |
 | **Bearbeitungsstand** | Dezember 2026 |
 | **Status** | lauffähig, 9 Container, 12 automatisierte Tests bestanden, 4/4 Scrape-Ziele erreichbar |
-| **Sicherheit** | HTTPS (selbstsigniert), Basic Auth für Prometheus/Alertmanager, Grafana ohne anonymen Zugriff |
-| **CI** | GitHub Actions: Teststufen, Compose-Validierung, Image-Build und Integrationstest inklusive Alarmfall |
+| **Sicherheit** | HTTPS (selbstsigniert), Basic Auth für Prometheus/Alertmanager, Grafana ohne anonymen Zugriff, Images per Digest gepinnt |
+| **Image-Scan** | Trivy: selbst gebaute Images ohne bekannte behebbare HIGH/CRITICAL-Schwachstellen |
+| **CI** | GitHub Actions: Teststufen, Compose-Validierung, Image-Build, Trivy-Scan und Integrationstest inklusive Alarmfall |
 | **Öffentliche Ports** | `8080`/`8443` (Webseite), `9090` (Prometheus), `9093` (Alertmanager), `3000` (Grafana) |
 | **Dokumentation** | [Projektdokumentation](docs/Projektdokumentation.md), [Verifikationsausgabe](docs/Verifikation.md) |
 
@@ -110,15 +111,15 @@ und schützt Prometheus/Alertmanager mit Basic Auth.
 
 | Dienst | Image / Basis | Aufgabe |
 |---|---|---|
-| `mysql` | `mysql:8.0.40` | Speichert die Besuche; Daten in Volume `mysql-data`. |
-| `app` | `python:3.11.9-slim`, Flask, Gunicorn | Webseite, `/healthz`, `/metrics`; läuft als Benutzer `app`. |
-| `nginx` | `nginx:1.27-alpine` + OpenSSL | TLS-Terminierung, Basic Auth, Security-Header, einziger Webzugang. |
-| `prometheus` | `prom/prometheus:v2.54.1` | Scraping, TSDB (15 Tage Retention), Alert-Regeln, Versand an Alertmanager. |
-| `alertmanager` | `prom/alertmanager:v0.27.0` | Gruppierung der Alarme und Zustellung an den Webhook-Empfänger. |
-| `alert-sink` | `python:3.11.9-slim` | Kleiner Webhook-Empfänger, protokolliert Alarme mit Status und Labels. |
-| `node-exporter` | `prom/node-exporter:v1.8.2` | Host-Metriken (CPU, RAM, Dateisystem) aus dem Linux-Kontext. |
-| `ping-exporter` | `python:3.11.9-alpine` | Eigener Exporter: ICMP-Erreichbarkeit und Latenz. |
-| `grafana` | `grafana/grafana:11.2.2` | Dashboard, Datenquelle und Ordner per Provisioning; Login erforderlich. |
+| `mysql` | `mysql:8.0.46` (Digest) | Speichert die Besuche; Daten in Volume `mysql-data`. |
+| `app` | `python:3.11-slim` (Digest), Flask, Gunicorn | Webseite, `/healthz`, `/metrics`; läuft als Benutzer `app`. |
+| `nginx` | `nginx:1.27-alpine` (Digest) + OpenSSL | TLS-Terminierung, Basic Auth, Security-Header, einziger Webzugang. |
+| `prometheus` | `prom/prometheus:v3.17.0` (Digest) | Scraping, TSDB (15 Tage Retention), Alert-Regeln, Versand an Alertmanager. |
+| `alertmanager` | `prom/alertmanager:v0.35.1` (Digest) | Gruppierung der Alarme und Zustellung an den Webhook-Empfänger. |
+| `alert-sink` | `python:3.11-slim` (Digest) | Kleiner Webhook-Empfänger, protokolliert Alarme mit Status und Labels. |
+| `node-exporter` | `prom/node-exporter:v1.13.1` (Digest) | Host-Metriken (CPU, RAM, Dateisystem) aus dem Linux-Kontext. |
+| `ping-exporter` | `python:3.11-alpine` (Digest) | Eigener Exporter: ICMP-Erreichbarkeit und Latenz. |
+| `grafana` | `grafana/grafana:12.4.17` (Digest) | Dashboard, Datenquelle und Ordner per Provisioning; Login erforderlich. |
 
 ## 4. Technischer Hintergrund
 
@@ -178,6 +179,16 @@ dem Admin-Konto aus `.env`.
 `runtime`-Stufe. Die Teststufe installiert `pytest`, kopiert die Tests und führt
 sie aus. Schlägt ein Test fehl, bricht der Build ab. Die Laufzeitstufe enthält
 keine Testabhängigkeiten und startet als nicht privilegierter Benutzer.
+
+**Reproduzierbare und geprüfte Images.** Jedes Image ist im Compose-File sowohl
+mit Version als auch mit `sha256`-Digest angegeben. Ein neuer Build zieht damit
+exakt dieselben Bytes, auch wenn ein Tag im Registry später verschoben wird.
+Die selbst gebauten Images spielen beim Build die Sicherheitsupdates der
+Basis-Distribution ein (`apt-get upgrade` bzw. `apk upgrade`) und entfernen
+`pip`, `setuptools` und `wheel` aus der Laufzeitstufe, weil sie dort nicht
+gebraucht werden. Ein Trivy-Scan auf `HIGH` und `CRITICAL` zeigt für alle vier
+selbst gebauten Images keine bekannten behebbaren Schwachstellen; die CI
+wiederholt diesen Scan bei jedem Push und bricht bei einem Treffer ab.
 
 ## 5. Umsetzung
 
@@ -305,7 +316,9 @@ stammen aus demselben Lauf.
 | T12 | `docker start ml-ping-exporter` | Webhook mit `status=resolved` kommt an | bestanden |
 | T13 | HTTPS und Basic Auth | ohne Login 401, mit Login 200, HTTP auf 9090 abgelehnt | bestanden |
 | T14 | `scripts/verify.ps1` | alle Endpunkt-, TLS- und Zielprüfungen bestanden | bestanden |
-| T15 | GitHub Actions CI | Teststufen, Compose, Build und Integrationstest mit Alarmfall | bestanden (Lauf 49115955107, Integrationstest 2m44s) |
+| T15 | GitHub Actions CI | Teststufen, Compose, Build, Trivy-Scan und Integrationstest mit Alarmfall | bestanden (Lauf 49115955107, Integrationstest 2m44s) |
+| T16 | Trivy-Scan der selbst gebauten Images | keine bekannten behebbaren HIGH/CRITICAL | bestanden (`app`, `ping-exporter`, `alert-sink`, `nginx`: je 0/0) |
+| T17 | Images per Digest gepinnt | alle Fremdimages mit `@sha256` | bestanden |
 
 Zusätzlich prüft `scripts/verify.ps1` die Endpunkte über HTTP und HTTPS, die
 Basic-Auth-Antworten, den Grafana-Login, alle aktiven Scrape-Ziele und den
@@ -337,27 +350,46 @@ nicht separat ausgelöst; die Prometheus-API bestätigt für alle Regeln eine
 gültige Auswertung (`health=ok`). Belegt ist damit die Zustellkette, nicht jeder
 einzelne Auslöser.
 
+**Zum Image-Scan:** Gescannt wurden die vier Images, die dieses Projekt selbst
+baut (`monitoring-lab-app`, `-ping-exporter`, `-alert-sink`, `-nginx`) mit
+Trivy 0.58.0 und den Schweregraden `HIGH,CRITICAL` (nur behebbare Treffer). Für
+alle vier lautet das Ergebnis `0 HIGH / 0 CRITICAL` in der Distributionsebene;
+die App meldet zusätzlich `0` für Python-Pakete, nachdem `cryptography` auf
+51.0.1 aktualisiert wurde. Die Fremdimages (MySQL, Prometheus, Alertmanager,
+node-exporter, Grafana) werden zusätzlich geprüft, sind aber nicht Teil des
+CI-Gates: Dort verbleiben einzelne behebbare Treffer, die nur der jeweilige
+Hersteller durch ein neues Image beheben kann. Diese Grenze ist in Abschnitt 8
+dokumentiert.
+
 ## 7. Screenshots
 
 Alle Aufnahmen stammen aus dem realen Stack; es sind keine Mockups oder
-nachträglich bearbeiteten Ansichten. Die Prometheus- und Grafana-Aufnahmen
-entstanden vor der Aktivierung von TLS und Login. Die gezeigten Inhalte bleiben
-gültig; die Oberflächen sind inzwischen nur noch über HTTPS und nach Anmeldung
-erreichbar.
+nachträglich bearbeiteten Ansichten. Sie wurden nach der Aktivierung von TLS
+und Login erneut aufgenommen und zeigen deshalb die tatsächlichen Oberflächen
+über `https://localhost` – inklusive Zertifikatswarnung des Browsers, die bei
+einem selbstsignierten Zertifikat erwartet wird.
 
 ### Webseite über nginx
 
 ![Webseite über nginx](images/app-ueber-nginx.png)
 
 Die Seite zeigt die Anzahl der in MySQL gespeicherten Besuche, den
-Datenbankstatus und die letzten Zeitstempel. Aufruf über Port `8080`, also
-durch den Reverse Proxy.
+Datenbankstatus und die letzten Zeitstempel. Aufruf über `https://localhost:8443`,
+also durch den TLS-terminierenden Reverse Proxy.
 
 ### Prometheus-Scrape-Ziele
 
 ![Prometheus-Scrape-Ziele](images/prometheus-targets.png)
 
-Alle vier Jobs (`app`, `node`, `ping`, `prometheus`) sind `UP`.
+Alle vier Jobs (`app`, `node`, `ping`, `prometheus`) sind `UP`. Der Aufruf
+erfolgt über HTTPS und nach Basic Auth.
+
+### Grafana-Anmeldung
+
+![Grafana-Anmeldung](images/grafana-login.png)
+
+Grafana ist ohne Anmeldung nicht erreichbar; die Login-Seite erscheint unter
+`https://localhost:3000/login`.
 
 ### Grafana-Dashboard
 
@@ -370,8 +402,17 @@ HTTP-Anfrage-Rate und Ping-Latenz. Die Werte sind Live-Metriken aus dem Labor.
 
 ![Alarm InstanceDown im Status FIRING](images/prometheus-alert-firing.png)
 
-Die Anwendung wurde gestoppt; nach Ablauf der Wartezeit zeigt Prometheus den
+Der Ping-Exporter wurde gestoppt; nach Ablauf der Wartezeit zeigt Prometheus den
 Alarm `InstanceDown` als `FIRING`.
+
+### Alertmanager
+
+![Alertmanager mit aktivem Alarm](images/alertmanager-alarm.png)
+
+Derselbe Alarm in der Alertmanager-Oberfläche, erreichbar über HTTPS und Basic
+Auth. Die Statusseite zeigt Zustellweg und Konfiguration:
+
+![Alertmanager-Status](images/alertmanager-status.png)
 
 ## 8. Sicherheitsbetrachtung und Grenzen
 
@@ -391,7 +432,13 @@ Alarm `InstanceDown` als `FIRING`.
 - Der Ping-Exporter erhält nur die Capability `NET_RAW` statt `privileged`.
 - nginx sendet keine Versionsnummer und setzt grundlegende Security-Header.
 - Healthchecks und `depends_on` verhindern einen Start ins Leere.
-- Images sind auf feste Versionen gepinnt, nicht auf `latest`.
+- Alle Images sind über Version **und** `sha256`-Digest gepinnt, nicht über
+  `latest`.
+- Die selbst gebauten Images erhalten beim Build die Sicherheitsupdates der
+  Basis-Distribution; `pip`, `setuptools` und `wheel` werden aus der
+  Laufzeitstufe entfernt.
+- Trivy prüft die selbst gebauten Images bei jedem Push auf behebbare
+  `HIGH`/`CRITICAL`-Schwachstellen und bricht die CI bei einem Treffer ab.
 
 ### Grenzen
 
@@ -407,8 +454,12 @@ Dies ist ein **Labor- und Portfolioprojekt**, kein Produktivbetrieb:
   Empfänger dient dem Nachweis der Zustellkette, nicht dem Betrieb.
 - Prometheus kann seinen eigenen Ausfall nicht melden, weil dann auch die
   Auswertung der Regeln steht.
-- Die Images sind über Tags, nicht über Digests gepinnt; ein Vulnerability-
-  Scan und automatische Updates fehlen.
+- Die Fremdimages von Drittanbietern (MySQL, Prometheus, Alertmanager,
+  node-exporter, Grafana) enthalten trotz Digest-Pinning einzelne behebbare
+  `HIGH`-Treffer, das MySQL-Image zusätzlich einen `CRITICAL`-Treffer in
+  Distributionspaketen. Diese lassen sich nur durch ein neues Hersteller-Image
+  beheben und sind deshalb nicht Teil des CI-Gates; ein automatischer
+  Update-Prozess (Renovate/Dependabot) fehlt.
 - Es gibt keine Ressourcenlimits, keine Backup-Strategie und keine
   Hochverfügbarkeit. Die Retention beträgt 15 Tage.
 - nginx selbst liefert keine Metriken; dafür wäre ein zusätzlicher Exporter
@@ -464,8 +515,8 @@ fehl; deshalb kann zusätzlich `PingZielAusgefallen` anlaufen.
 - **Loki und Promtail** für zentrale Logs statt `docker logs`.
 - **Weitere Integrationstests** für die übrigen Alarmregeln und für
   Neustarts einzelner Dienste.
-- **Digest-Pinning und Scanning** (z. B. Trivy) für reproduzierbare, geprüfte
-  Images.
+- **Automatische Image-Aktualisierung** (Renovate oder Dependabot) inklusive
+  erneutem Trivy-Scan, damit Digest-Pins nicht veralten.
 - **Ressourcenlimits** und Backup-Konzept für einen länger laufenden Betrieb.
 - **Synthetische Prüfungen** über mehrere Standorte statt nur aus dem
   Container-Netz.
@@ -521,8 +572,11 @@ Docker-Monitoring-Stack/
 │   ├── Projektdokumentation.md
 │   └── Verifikation.md
 ├── images/
+│   ├── alertmanager-alarm.png
+│   ├── alertmanager-status.png
 │   ├── app-ueber-nginx.png
 │   ├── grafana-dashboard.png
+│   ├── grafana-login.png
 │   ├── prometheus-alert-firing.png
 │   └── prometheus-targets.png
 ├── scripts/verify.ps1

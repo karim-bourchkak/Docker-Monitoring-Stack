@@ -1,9 +1,9 @@
 ﻿# Reale Verifikationsausgabe
 
-Erfasst am 13.12.2026 auf dem Entwicklungsrechner (Windows 11, Docker Desktop).
-Alle Ausgaben wurden direkt aus der laufenden Umgebung übernommen und nicht
-nachträglich verändert. Die Ausgaben zu TLS und Alerting stammen aus dem Lauf
-nach dem Umbau auf neun Container.
+Erfasst am 13. und 14.12.2026 auf dem Entwicklungsrechner (Windows 11, Docker
+Desktop). Alle Ausgaben wurden direkt aus der laufenden Umgebung übernommen und
+nicht nachträglich verändert. Die Ausgaben zu TLS, Alerting und Image-Scan
+stammen aus dem Lauf nach dem Umbau auf neun Container und der Image-Härtung.
 
 ## Umgebung
 
@@ -17,38 +17,49 @@ Docker Compose version v5.6.0
 ```text
 NAME               IMAGE                          STATUS                   PORTS
 ml-alert-sink      monitoring-lab-alert-sink      Up (healthy)             8080/tcp
-ml-alertmanager    prom/alertmanager:v0.27.0      Up                       9093/tcp
+ml-alertmanager    prom/alertmanager:v0.35.1      Up                       9093/tcp
 ml-app             monitoring-lab-app             Up (healthy)             5000/tcp
-ml-grafana         grafana/grafana:11.2.2         Up                       3000/tcp
-ml-mysql           mysql:8.0.40                   Up (healthy)             3306/tcp, 33060/tcp
+ml-grafana         grafana/grafana:12.4.17        Up                       3000/tcp
+ml-mysql           mysql:8.0.46                   Up (healthy)             3306/tcp, 33060/tcp
 ml-nginx           monitoring-lab-nginx           Up (healthy)             0.0.0.0:3000->3000/tcp, 0.0.0.0:8080->80/tcp,
-                                                                          0.0.0.0:8443->443/tcp, 0.0.0.0:9090->9090/tcp,
-                                                                          0.0.0.0:9093->9093/tcp
-ml-node-exporter   prom/node-exporter:v1.8.2      Up                       9100/tcp
+                                                                           0.0.0.0:8443->443/tcp, 0.0.0.0:9090->9090/tcp,
+                                                                           0.0.0.0:9093->9093/tcp
+ml-node-exporter   prom/node-exporter:v1.13.1     Up                       9100/tcp
 ml-ping-exporter   monitoring-lab-ping-exporter   Up                       9101/tcp
-ml-prometheus      prom/prometheus:v2.54.1        Up                       9090/tcp
+ml-prometheus      prom/prometheus:v3.17.0        Up                       9090/tcp
 ```
 
 Nur nginx veröffentlicht Ports. Prometheus, Alertmanager und Grafana sind
-ausschließlich über den Proxy erreichbar.
+ausschließlich über den Proxy erreichbar. Jedes Fremdimage ist in der
+Compose-Datei zusätzlich mit `@sha256` gepinnt; die vollständigen Referenzen
+stehen in `docker-compose.yml`.
+
+## Versionen aus den laufenden Containern
+
+```text
+prometheus, version 3.17.0 (branch: HEAD, revision: 09044a3c117f4690a75518ae0ef591a9c7181939)
+alertmanager, version 0.35.1 (branch: HEAD, revision: cc2a702d3833dcdb115465827b2820cdef8a0a38)
+grafana version 12.4.17
+mysql  Ver 8.0.46 for Linux on x86_64 (MySQL Community Server - GPL)
+```
 
 ## Testlauf Webanwendung (pytest, 5 Tests)
 
-Ausgeführt im Testimage `monitoring-app-test:ci` (`docker build --target test`):
+Ausgeführt im Testimage `monitoring-app-test:verify` (`docker build --target test`):
 
 ```text
 .....                                                                    [100%]
-5 passed in 0.82s
+5 passed in 1.03s
 Exit-Code: 0
 ```
 
 ## Testlauf Ping-Exporter (pytest, 7 Tests)
 
-Ausgeführt im Testimage `monitoring-ping-exporter-test:ci`:
+Ausgeführt im Testimage `monitoring-ping-exporter-test:verify`:
 
 ```text
 .......                                                                  [100%]
-7 passed in 0.21s
+7 passed in 0.26s
 Exit-Code: 0
 ```
 
@@ -132,9 +143,26 @@ HoheCPUAuslastung | inactive | health=ok
 
 ## Alarmfall: ml-ping-exporter gestoppt
 
-Der Container `ml-ping-exporter` wurde gestoppt. Nach Ablauf der Wartezeit
-`for: 1m` wechselte `InstanceDown` auf `firing`, und der Alertmanager stellte
-den Alarm per Webhook an `alert-sink` zu. Ausgabe des Empfängers:
+Der Container `ml-ping-exporter` wurde gestoppt. Die Prometheus-API zeigte den
+Alarm zuerst als `pending` (Wartezeit läuft):
+
+```json
+{"labels":{"alertname":"InstanceDown","instance":"ping-exporter:9101","job":"ping","severity":"critical"},"annotations":{"description":"Der Scrape-Job ping liefert seit mehr als einer Minute keine Metriken.","summary":"Ziel ping-exporter:9101 ist nicht erreichbar"},"state":"pending","activeAt":"2026-12-13T14:17:55.218429975Z","value":"0e+00"}
+```
+
+Nach Ablauf der Wartezeit `for: 1m` wechselte `InstanceDown` auf `firing`:
+
+```json
+{"labels":{"alertname":"InstanceDown","instance":"ping-exporter:9101","job":"ping","severity":"critical"},"annotations":{"description":"Der Scrape-Job ping liefert seit mehr als einer Minute keine Metriken.","summary":"Ziel ping-exporter:9101 ist nicht erreichbar"},"state":"firing","activeAt":"2026-12-13T14:17:55.218429975Z","value":"0e+00"}
+```
+
+Der Alertmanager bestätigte den aktiven Alarm und den Empfänger `webhook-sink`:
+
+```json
+[{"annotations":{"description":"Der Scrape-Job ping liefert seit mehr als einer Minute keine Metriken.","summary":"Ziel ping-exporter:9101 ist nicht erreichbar"},"endsAt":"2026-12-13T14:22:55.218Z","fingerprint":"f4917c10e971fcc6","receivers":[{"name":"webhook-sink"}],"startsAt":"2026-12-13T14:18:55.218Z","status":{"inhibitedBy":[],"mutedBy":[],"silencedBy":[],"state":"active"},"updatedAt":"2026-12-13T14:19:10.162Z","generatorURL":"https://localhost:9090/graph?g0.expr=up+%3D%3D+0\u0026g0.tab=1","labels":{"alertname":"InstanceDown","instance":"ping-exporter:9101","job":"ping","severity":"critical"}}]
+```
+
+Ausgabe des Empfängers `alert-sink`:
 
 ```text
 ALERT status=firing name=InstanceDown job=ping instance=ping-exporter:9101
@@ -160,12 +188,44 @@ dash-db | Monitoring-Labor | /d/monitoring-lab/monitoring-labor
 Das Dashboard wird per Provisioning aus `grafana/dashboards/monitoring-lab.json`
 geladen und ist nur nach Anmeldung verfügbar.
 
+## Image-Scan mit Trivy 0.58.0
+
+Gescannt wurden die selbst gebauten Images mit `--severity HIGH,CRITICAL
+--ignore-unfixed` (nur behebbare Treffer). Ergebnis der Distributionsebene:
+
+```text
+monitoring-lab-app             Total: 0 (HIGH: 0, CRITICAL: 0)
+monitoring-lab-app (python)    Total: 0 (HIGH: 0, CRITICAL: 0)
+monitoring-lab-ping-exporter   Total: 0 (HIGH: 0, CRITICAL: 0)
+monitoring-lab-alert-sink      Total: 0 (HIGH: 0, CRITICAL: 0)
+monitoring-lab-nginx           Total: 0 (HIGH: 0, CRITICAL: 0)
+```
+
+Die App meldete vor der Aktualisierung drei HIGH-Treffer im Python-Paket
+`cryptography` 49.0.0 (u. a. CVE-2026-69247, behoben in 50.0.0). Nach dem
+Update auf `cryptography==51.0.1` war die Liste leer.
+
+Fremdimages im selben Scan (nur zur Information, nicht Teil des CI-Gates):
+
+```text
+mysql:8.0.46              OS: 8 HIGH, 1 CRITICAL (behebbar)
+prom/prometheus:v3.17.0   OS: 1 HIGH
+prom/alertmanager:v0.35.1 OS: 1 HIGH
+prom/node-exporter:v1.13.1 keine Treffer
+grafana/grafana:12.4.17   7 HIGH (behebbar)
+```
+
+Diese Treffer liegen in Distributionspaketen der Herstellerimages und lassen
+sich nur durch ein neues Herstellerimage beheben. Deshalb prüft die CI nur die
+vier Eigenbauten.
+
 ## CI-Lauf in GitHub Actions
 
-Der erweiterte Workflow `.github/workflows/ci.yml` enthält zwei Jobs: Tests,
-Compose-Validierung und Image-Build sowie einen Integrationstest, der den Stack
-startet, TLS und Basic Auth prüft und den Alarmfall bis zum Webhook nachweist.
-Der erste Lauf für diese Erweiterung war erfolgreich:
+Der Workflow `.github/workflows/ci.yml` enthält drei Jobs: Tests,
+Compose-Validierung und Image-Build, einen Trivy-Scan der selbst gebauten
+Images sowie einen Integrationstest, der den Stack startet, TLS und Basic Auth
+prüft und den Alarmfall bis zum Webhook nachweist. Der Lauf für die
+Erweiterung um TLS, Alertmanager und Integrationstest war erfolgreich:
 
 ```text
 Lauf 49115955107 (Commit 4f1b54f)
@@ -181,4 +241,5 @@ https://github.com/karim-bourchkak/Docker-Monitoring-Stack/actions/runs/49115955
 Der Integrationstest stoppte `ml-ping-exporter`, wartete auf `InstanceDown` und
 fand den Alarm sowohl im Log von `alert-sink` als auch in den APIs von
 Prometheus und Alertmanager, bevor der Stack mit `docker compose down -v`
-entfernt wurde.
+entfernt wurde. Der dritte Job (`security-scan`) baut die vier Eigenbauten und
+bricht bei einem behebbaren HIGH/CRITICAL-Treffer ab.

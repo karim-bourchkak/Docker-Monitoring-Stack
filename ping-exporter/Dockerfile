@@ -1,11 +1,12 @@
-FROM python:3.11.9-alpine AS base
+FROM python:3.11-alpine@sha256:da9a76d02c65b0c36a747267b4fb1947b7809e36fb777451979671f624980db2 AS base
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
     PYTHONPATH=/exporter
 
-RUN apk add --no-cache iputils libcap \
+RUN apk upgrade --no-cache \
+    && apk add --no-cache iputils libcap \
     && setcap cap_net_raw+ep /bin/ping \
     && adduser -D -H exporter \
     && mkdir -p /exporter \
@@ -29,7 +30,11 @@ RUN pytest -q
 # --- Laufzeitstufe ----------------------------------------------------------
 FROM base AS runtime
 
+# Paketwerkzeuge zur Laufzeit entfernen (siehe App-Image).
+USER root
+RUN python -m pip uninstall -y setuptools wheel pip
 USER exporter
+
 EXPOSE 9101
 
 CMD ["python", "exporter.py"]

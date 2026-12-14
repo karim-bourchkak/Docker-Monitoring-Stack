@@ -33,6 +33,31 @@ jobs:
       - name: Laufzeitimages bauen
         run: docker compose build
 
+  security-scan:
+    name: Trivy-Scan der selbst gebauten Images
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Repository auschecken
+        uses: actions/checkout@v5
+
+      - name: Laufzeitimages bauen
+        run: docker compose build app ping-exporter alert-sink nginx
+
+      - name: Behebbare HIGH/CRITICAL-Schwachstellen suchen
+        run: |
+          for image in monitoring-lab-app monitoring-lab-ping-exporter monitoring-lab-alert-sink monitoring-lab-nginx; do
+            echo "=== $image ==="
+            docker run --rm \
+              -v /var/run/docker.sock:/var/run/docker.sock \
+              aquasec/trivy:0.58.0 image \
+              --severity HIGH,CRITICAL \
+              --ignore-unfixed \
+              --exit-code 1 \
+              --no-progress \
+              "$image:latest"
+          done
+
   integration:
     name: Integrationstest (Stack, TLS, Alertmanager)
     runs-on: ubuntu-latest
